@@ -397,7 +397,7 @@ assert(lv_xml_get_unresolved_count() == 0);
 Each miss is then reported once, as `lv_xml_unresolved_t`: the kind (subject or
 event callback), the component being built, the element, the attribute and its
 value after `$prop` substitution, and the missing name. Without a callback it is
-one ERROR line:
+one ERROR line, as it is when the callback returns false:
 
 ```
 Unresolved subject `x`: <lv_label bind_text="x"> in `my_card` is not bound
@@ -406,6 +406,9 @@ Unresolved subject `x`: <lv_label bind_text="x"> in `my_card` is not bound
 Only names the XML wrote are judged: the missing name has to be an attribute
 value of the element being built, or an identifier inside one. A C++ widget
 probing an optional name of its own, or any lookup outside a parse, keeps the
-plain warning. Strict bindings change reporting only, never what gets built, and
-bind nothing late. The switch, callback and count survive `lv_xml_deinit()`.
+plain warning; but a lookup C++ makes while an element is built (in its
+`create_cb` or `apply_cb`) is attributed to that element whenever the name also
+appears in any of its attribute values. Strict bindings change reporting only,
+never what gets built, and bind nothing late. The switch, callback and count
+survive `lv_xml_deinit()`.
 Covered by `test_strict_bindings.c`.

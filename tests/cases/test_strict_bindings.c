@@ -16,6 +16,7 @@
 #include "helpers/helix_test_env.h"
 #include "helpers/helix_log_capture.h"
 #include "helpers/xml_assert.h"
+#include "xml/lv_xml_strict_private.h"
 
 /*---------------------------------------------------------------------------
  * Recording callback
@@ -40,10 +41,10 @@ static void copy_str(char * dst, const char * src)
     lv_strlcpy(dst, src ? src : "(null)", 64);
 }
 
-static void record_cb(const lv_xml_unresolved_t * info, void * user_data)
+static bool record_cb(const lv_xml_unresolved_t * info, void * user_data)
 {
     TEST_ASSERT_EQUAL_PTR(&seen_count, user_data);
-    if(seen_count >= MAX_SEEN) return;
+    if(seen_count >= MAX_SEEN) return true;
     seen_t * s = &seen[seen_count++];
     s->kind = info->kind;
     copy_str(s->component, info->component);
@@ -51,6 +52,15 @@ static void record_cb(const lv_xml_unresolved_t * info, void * user_data)
     copy_str(s->attribute, info->attribute);
     copy_str(s->value, info->value);
     copy_str(s->name, info->name);
+    return true;
+}
+
+static bool declining_cb(const lv_xml_unresolved_t * info, void * user_data)
+{
+    LV_UNUSED(info);
+    LV_UNUSED(user_data);
+    seen_count++;
+    return false;
 }
 
 static void strict_on_recording(void)
@@ -272,6 +282,153 @@ static void test_subject_expr_operand_is_reported_at_registration(void)
     TEST_ASSERT_EQUAL_STRING("strict_err", seen[0].name);
 }
 
+/** An unresolved <repeat count=> is judged when the body is closed. */
+static void test_repeat_count_subject_is_reported(void)
+{
+    ASSERT_XML_REGISTERS("strict_repeat",
+                         "<component><view extends=\"lv_obj\">"
+                         "  <repeat count=\"strict_rows\"><lv_obj/></repeat>"
+                         "</view></component>");
+    strict_on_recording();
+
+    XML_CREATE(helix_test_env_screen(), "strict_repeat", NULL);
+
+    TEST_ASSERT_EQUAL_UINT32(1, seen_count);
+    TEST_ASSERT_EQUAL_STRING("strict_repeat", seen[0].component);
+    TEST_ASSERT_EQUAL_STRING("repeat", seen[0].element);
+    TEST_ASSERT_EQUAL_STRING("count", seen[0].attribute);
+    TEST_ASSERT_EQUAL_STRING("strict_rows", seen[0].name);
+}
+
+/** An unresolved operand of <if cond=> is judged when the body is closed. */
+static void test_if_cond_operand_is_reported(void)
+{
+    ASSERT_XML_REGISTERS("strict_if",
+                         "<component><view extends=\"lv_obj\">"
+                         "  <if cond=\"strict_mode gt 0\"><lv_obj/></if>"
+                         "</view></component>");
+    strict_on_recording();
+
+    XML_CREATE(helix_test_env_screen(), "strict_if", NULL);
+
+    TEST_ASSERT_EQUAL_UINT32(1, seen_count);
+    TEST_ASSERT_EQUAL_STRING("strict_if", seen[0].component);
+    TEST_ASSERT_EQUAL_STRING("if", seen[0].element);
+    TEST_ASSERT_EQUAL_STRING("cond", seen[0].attribute);
+    TEST_ASSERT_EQUAL_STRING("strict_mode", seen[0].name);
+}
+
+/** lv_xml_create() of a bare widget judges the attributes C++ passed. */
+static void test_direct_widget_create_is_reported(void)
+{
+    strict_on_recording();
+
+    const char * attrs[] = {"bind_text", "strict_direct", NULL};
+    lv_obj_t * label = lv_xml_create(helix_test_env_screen(), "lv_label", attrs);
+
+    TEST_ASSERT_NOT_NULL(label);
+    TEST_ASSERT_EQUAL_UINT32(1, seen_count);
+    TEST_ASSERT_EQUAL_STRING("?", seen[0].component);
+    TEST_ASSERT_EQUAL_STRING("lv_label", seen[0].element);
+    TEST_ASSERT_EQUAL_STRING("bind_text", seen[0].attribute);
+    TEST_ASSERT_EQUAL_STRING("strict_direct", seen[0].name);
+}
+
+static const char * PLAIN_XML =
+    "<component><view extends=\"lv_obj\"/></component>";
+
+/** An attribute at a component's instance site is judged against the instance,
+ *  whether C++ or another component's XML placed it. */
+static void test_instance_site_attribute_is_reported(void)
+{
+    ASSERT_XML_REGISTERS("strict_plain", PLAIN_XML);
+    ASSERT_XML_REGISTERS("strict_host",
+                         "<component><view extends=\"lv_obj\">"
+                         "  <strict_plain bind_checked=\"strict_from_host\"/>"
+                         "</view></component>");
+    strict_on_recording();
+
+    const char * attrs[] = {"bind_checked", "strict_from_cpp", NULL};
+    XML_CREATE(helix_test_env_screen(), "strict_plain", attrs);
+    XML_CREATE(helix_test_env_screen(), "strict_host", NULL);
+
+    TEST_ASSERT_EQUAL_UINT32(2, seen_count);
+    TEST_ASSERT_EQUAL_STRING("strict_plain", seen[0].element);
+    TEST_ASSERT_EQUAL_STRING("bind_checked", seen[0].attribute);
+    TEST_ASSERT_EQUAL_STRING("strict_from_cpp", seen[0].name);
+    TEST_ASSERT_EQUAL_STRING("strict_host", seen[1].component);
+    TEST_ASSERT_EQUAL_STRING("strict_plain", seen[1].element);
+    TEST_ASSERT_EQUAL_STRING("bind_checked", seen[1].attribute);
+    TEST_ASSERT_EQUAL_STRING("strict_from_host", seen[1].name);
+}
+
+/** A nested instance whose view fails to parse hands the active parse back to
+ *  its host, so the host's next miss still names the host. The entity is
+ *  declared in the registering document's DTD, which the stored view fragment
+ *  does not carry, so the fragment fails on its own. */
+static void test_failed_nested_parse_restores_the_host(void)
+{
+    TEST_ASSERT_EQUAL_INT(LV_RESULT_OK,
+                          lv_xml_register_component_from_data(
+                              "strict_broken",
+                              "<!DOCTYPE component [<!ENTITY greeting \"Hello\">]>"
+                              "<component><view extends=\"lv_obj\">"
+                              "<lv_label text=\"&greeting;\"/>"
+                              "</view></component>"));
+    ASSERT_XML_REGISTERS("strict_survivor",
+                         "<component><view extends=\"lv_obj\">"
+                         "  <strict_broken/>"
+                         "  <lv_label bind_text=\"strict_after_broken\"/>"
+                         "</view></component>");
+    strict_on_recording();
+
+    XML_CREATE(helix_test_env_screen(), "strict_survivor", NULL);
+
+    TEST_ASSERT_EQUAL_UINT32(1, seen_count);
+    TEST_ASSERT_EQUAL_STRING("strict_survivor", seen[0].component);
+    TEST_ASSERT_EQUAL_STRING("lv_label", seen[0].element);
+    TEST_ASSERT_EQUAL_STRING("strict_after_broken", seen[0].name);
+}
+
+/** A callback that declines the report gets the engine's ERROR line instead. */
+static void test_declining_callback_falls_back_to_the_error_line(void)
+{
+    ASSERT_XML_REGISTERS("strict_label", LABEL_XML);
+    seen_count = 0;
+    lv_xml_set_strict(true);
+    lv_xml_set_unresolved_cb(declining_cb, NULL);
+    lv_xml_reset_unresolved_count();
+    log_capture_start();
+
+    XML_CREATE(helix_test_env_screen(), "strict_label", NULL);
+
+    TEST_ASSERT_EQUAL_UINT32(1, seen_count);
+    TEST_ASSERT_EQUAL_UINT32(1, lv_xml_get_unresolved_count());
+    TEST_ASSERT_TRUE(log_contains("Unresolved subject `strict_status`"));
+}
+
+/** Of several attributes naming the missing name inside an expression, the
+ *  first one is blamed. Driven through the engine-side entry point because no
+ *  built-in element resolves one name from two expression attributes. */
+static void test_first_attribute_naming_the_operand_is_blamed(void)
+{
+    strict_on_recording();
+    lv_xml_parser_state_t state;
+    lv_xml_parser_state_init(&state);
+    state.scope.name = "strict_direct_scope";
+    const char * attrs[] = {"first", "strict_z + 1", "second", "strict_z - 1", NULL};
+    lv_xml_strict_set_element(&state, "probe", attrs);
+
+    lv_xml_parser_state_t * prev = lv_xml_strict_enter(&state);
+    bool reported = lv_xml_strict_report(LV_XML_UNRESOLVED_SUBJECT, "strict_z");
+    lv_xml_strict_leave(prev);
+
+    TEST_ASSERT_TRUE(reported);
+    TEST_ASSERT_EQUAL_UINT32(1, seen_count);
+    TEST_ASSERT_EQUAL_STRING("first", seen[0].attribute);
+    TEST_ASSERT_EQUAL_STRING("strict_z + 1", seen[0].value);
+}
+
 /** Without a callback the report is one ERROR line naming all four parts. */
 static void test_report_without_callback_is_an_error_line(void)
 {
@@ -348,6 +505,13 @@ int main(void)
     RUN_TEST(test_expression_operands_are_reported_one_by_one);
     RUN_TEST(test_nested_instance_reports_against_each_scope);
     RUN_TEST(test_subject_expr_operand_is_reported_at_registration);
+    RUN_TEST(test_repeat_count_subject_is_reported);
+    RUN_TEST(test_if_cond_operand_is_reported);
+    RUN_TEST(test_direct_widget_create_is_reported);
+    RUN_TEST(test_instance_site_attribute_is_reported);
+    RUN_TEST(test_failed_nested_parse_restores_the_host);
+    RUN_TEST(test_declining_callback_falls_back_to_the_error_line);
+    RUN_TEST(test_first_attribute_naming_the_operand_is_blamed);
     RUN_TEST(test_report_without_callback_is_an_error_line);
     RUN_TEST(test_lookup_outside_xml_is_not_counted);
     RUN_TEST(test_switch_off_keeps_todays_behavior);

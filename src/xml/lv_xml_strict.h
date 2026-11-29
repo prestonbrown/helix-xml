@@ -19,7 +19,9 @@
  * Only references the XML wrote are judged: the missing name must be, or
  * appear as an identifier in, an attribute value of the element being built.
  * A widget's C++ code probing a name of its own (an optional app subject, a
- * runtime lookup outside any parse) keeps the plain warning.
+ * runtime lookup outside any parse) keeps the plain warning, except that a
+ * lookup C++ makes while building an element is attributed to that element
+ * whenever the name also appears in one of its attribute values.
  *
  * Strict bindings change reporting only. The widget is built exactly as it is
  * with the switch off; nothing is bound late.
@@ -71,7 +73,9 @@ typedef struct {
     const char * name;        /**< the subject or callback name that was not found */
 } lv_xml_unresolved_t;
 
-typedef void (*lv_xml_unresolved_cb_t)(const lv_xml_unresolved_t * info, void * user_data);
+/** @return true when the report was taken; false makes the engine log its
+ *  own ERROR line instead, so a declining callback never swallows it */
+typedef bool (*lv_xml_unresolved_cb_t)(const lv_xml_unresolved_t * info, void * user_data);
 
 /**********************
  * GLOBAL PROTOTYPES

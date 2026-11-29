@@ -95,6 +95,7 @@ bool lv_xml_strict_report(lv_xml_unresolved_kind_t kind, const char * name)
         if(value_names(attrs[i + 1], name)) {
             attr = attrs[i];
             value = attrs[i + 1];
+            break;
         }
     }
     if(attr == NULL) return false;
@@ -109,10 +110,8 @@ bool lv_xml_strict_report(lv_xml_unresolved_kind_t kind, const char * name)
     info.value = value;
     info.name = name;
 
-    if(unresolved_cb) {
-        unresolved_cb(&info, unresolved_cb_user_data);
-    }
-    else {
+    /* A callback that declines (returns false) gets the engine's own line. */
+    if(unresolved_cb == NULL || !unresolved_cb(&info, unresolved_cb_user_data)) {
         LV_LOG_ERROR("Unresolved %s `%s`: <%s %s=\"%s\"> in `%s` is not bound",
                      kind == LV_XML_UNRESOLVED_SUBJECT ? "subject" : "event callback",
                      name, info.element, attr, value, info.component);

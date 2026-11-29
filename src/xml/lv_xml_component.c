@@ -1603,7 +1603,11 @@ static void process_subject_expr_element(lv_xml_parser_state_t * state, const ch
         return;
     }
 
+    lv_xml_strict_set_element(state, "subject_expr", attrs);
+    lv_xml_parser_state_t * strict_prev = lv_xml_strict_enter(state);
     lv_xml_expr_t * expr = lv_xml_expr_compile(expr_s, subject_expr_resolver, &state->scope);
+    lv_xml_strict_leave(strict_prev);
+    lv_xml_strict_set_element(state, NULL, NULL);
     if(expr == NULL) {
         LV_LOG_WARN("subject_expr '%s': failed to compile expr '%s'", name, expr_s);
         return;

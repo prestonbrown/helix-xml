@@ -376,7 +376,10 @@ void * lv_xml_create_in_scope(lv_obj_t * parent, lv_xml_component_scope_t * pare
     XML_SetCharacterDataHandler(parser, view_character_data_handler);
 
     /* Parse the XML */
-    if(XML_Parse(parser, scope->view_def, lv_strlen(scope->view_def), XML_TRUE) == XML_STATUS_ERROR) {
+    lv_xml_parser_state_t * strict_prev = lv_xml_strict_enter(&state);
+    enum XML_Status parse_status = XML_Parse(parser, scope->view_def, lv_strlen(scope->view_def), XML_TRUE);
+    lv_xml_strict_leave(strict_prev);
+    if(parse_status == XML_STATUS_ERROR) {
         LV_LOG_WARN("XML parsing error: %s on line %lu", XML_ErrorString(XML_GetErrorCode(parser)),
                     XML_GetCurrentLineNumber(parser));
         /*An unclosed <repeat> leaves an active capture on state.context; free it.*/
@@ -465,8 +468,11 @@ void * lv_xml_create(lv_obj_t * parent, const char * name, const char ** attrs)
          * its styles, constants, etc are stored.
          * So leave state.scope = NULL which means the global context.*/
 
+        lv_xml_strict_set_element(&state, name, attrs);
+        lv_xml_parser_state_t * strict_prev = lv_xml_strict_enter(&state);
         state.item = p->create_cb(&state, attrs);
         if(state.item == NULL) {
+            lv_xml_strict_leave(strict_prev);
             LV_LOG_WARN("Couldn't create widget.");
             return NULL;
         }
@@ -475,6 +481,7 @@ void * lv_xml_create(lv_obj_t * parent, const char * name, const char ** attrs)
             p->apply_cb(&state, attrs);
             lv_xml_attr_check_end(&state);
         }
+        lv_xml_strict_leave(strict_prev);
         return state.item;
     }
 
@@ -497,7 +504,10 @@ void * lv_xml_create(lv_obj_t * parent, const char * name, const char ** attrs)
              * So leave state.scope = NULL which means the global context.*/
 
             p = lv_xml_widget_get_extended_widget_processor(scope->extends);
+            lv_xml_strict_set_element(&state, name, attrs);
+            lv_xml_parser_state_t * strict_prev = lv_xml_strict_enter(&state);
             p->apply_cb(&state, attrs);
+            lv_xml_strict_leave(strict_prev);
 #if LV_USE_OBJ_NAME
             /*The instance site wins over a name the component set on its own
              *<view> root - the instance is the more specific statement, and
@@ -801,7 +811,7 @@ lv_subject_t * lv_xml_find_subject(lv_xml_component_scope_t * scope, const char 
 lv_subject_t * lv_xml_get_subject(lv_xml_component_scope_t * scope, const char * name)
 {
     lv_subject_t * subject = lv_xml_find_subject(scope, name);
-    if(subject == NULL) {
+    if(subject == NULL && !lv_xml_strict_report(LV_XML_UNRESOLVED_SUBJECT, name)) {
         LV_LOG_WARN("No subject was found with name \"%s\".", name);
     }
     return subject;
@@ -1119,7 +1129,9 @@ lv_event_cb_t lv_xml_get_event_cb(lv_xml_component_scope_t * scope, const char *
         }
     }
 
-    LV_LOG_WARN("No event was found with name \"%s\"", name);
+    if(!lv_xml_strict_report(LV_XML_UNRESOLVED_EVENT_CB, name)) {
+        LV_LOG_WARN("No event was found with name \"%s\"", name);
+    }
     return NULL;
 }
 
@@ -1900,8 +1912,10 @@ static void xml_frag_rebuild(xml_frag_record_t * r, uint32_t lo, uint32_t hi, in
     lv_obj_t ** pnode = lv_ll_ins_head(&tmp_state.parent_ll);
     if(pnode) *pnode = r->parent;
 
+    lv_xml_parser_state_t * strict_prev = lv_xml_strict_enter(&tmp_state);
     xml_frag_expand(&tmp_state, (xml_frag_capture_t *)r->capture, lo, hi, count,
                     &r->roots, &r->root_count);
+    lv_xml_strict_leave(strict_prev);
 
     /*Free everything the replay allocated on the temp state. The composed-strings
      *list (from `${name}` in the body) is per-state and would leak per rebuild
@@ -2465,10 +2479,20 @@ static lv_subject_t * frag_cond_resolver(void * ctx, const char * name)
     return lv_xml_get_subject((lv_xml_component_scope_t *)ctx, name);
 }
 
+static void view_start_element_impl(lv_xml_parser_state_t * state, const char * name, const char ** attrs);
+
+/*Every element names itself for strict bindings while it is built, and the
+ *name is cleared on the way out, whichever of the impl's many returns it took:
+ *the attribute array it points at does not outlive this call.*/
 static void view_start_element_handler(void * user_data, const char * name, const char ** attrs)
 {
     lv_xml_parser_state_t * state = (lv_xml_parser_state_t *)user_data;
+    view_start_element_impl(state, name, attrs);
+    lv_xml_strict_set_element(state, NULL, NULL);
+}
 
+static void view_start_element_impl(lv_xml_parser_state_t * state, const char * name, const char ** attrs)
+{
     xml_frag_capture_t * cap = (xml_frag_capture_t *)state->context;
 
     /*A <repeat> or <if> opened inside a body being captured is not supported:
@@ -2524,6 +2548,7 @@ static void view_start_element_handler(void * user_data, const char * name, cons
      *matching </if> is still intercepted. Missing cond => treated as false at
      *</if> (v defaults to 0 when ex is NULL).*/
     if(lv_streq(name, "if") && (cap == NULL || !cap->replaying)) {
+        lv_xml_strict_set_element(state, name, attrs);
         const char * cnd = lv_xml_get_value_of(attrs, "cond");
         if(cnd == NULL) LV_LOG_WARN("<if> is missing the required 'cond' attribute; treated as false");
         cap = lv_zalloc(sizeof(xml_frag_capture_t));
@@ -2573,6 +2598,7 @@ static void view_start_element_handler(void * user_data, const char * name, cons
     }
 
     state->tag_name = name;
+    lv_xml_strict_set_element(state, name, attrs);
 
     lv_xml_pcdata_entry_t * pcdata = lv_ll_ins_tail(&state->pcdata_ll);
     if(pcdata) {
@@ -2618,6 +2644,7 @@ static void view_start_element_handler(void * user_data, const char * name, cons
     resolve_params(state, &state->scope, state->parent_scope, attrs, state->parent_attrs);
 
     resolve_consts(state, attrs, &state->scope);
+    lv_xml_strict_set_element(state, state->tag_name, attrs);
 
     state->item = NULL;
     /* Select the widget specific parser type based on the name */
@@ -2764,8 +2791,11 @@ static void view_end_element_handler(void * user_data, const char * name)
              *observer's immediate fire also drives the initial expansion. Otherwise
              *(literal / #const / unresolved subject name, or retain failure) expand
              *once and free the capture.*/
+            const char * strict_attrs[] = {"count", cap->count_raw, NULL};
+            lv_xml_strict_set_element(state, "repeat", cap->count_raw ? strict_attrs : NULL);
             if(xml_repeat_count_is_subject(cap->count_raw)) {
                 lv_subject_t * cs = lv_xml_get_subject(&state->scope, cap->count_raw);
+                lv_xml_strict_set_element(state, NULL, NULL);
                 if(cs) {
                     xml_frag_record_t * r = xml_frag_retain(state, cap);
                     if(r) {
@@ -2797,6 +2827,8 @@ static void view_end_element_handler(void * user_data, const char * name)
              *now clamps like every other path (rebuild_cb, literal), bounding
              *runaway widget creation in that degenerate case; the clamp is the
              *only intentional behavior change in the xml_frag_* extraction.*/
+            /*A subject count was already judged above; a const or literal names none.*/
+            lv_xml_strict_set_element(state, NULL, NULL);
             int32_t count = xml_repeat_resolve_count(state, cap->count_raw);
             xml_frag_expand(state, cap, 0, cap->event_count, count, NULL, NULL);
             xml_frag_capture_free(cap);      /*literal path: buffer not retained*/
@@ -2808,8 +2840,11 @@ static void view_end_element_handler(void * user_data, const char * name)
         }
         if(cap->is_if && lv_streq(name, "if") && depth == cap->base_depth) {
             /*Evaluate cond once, then branch on whether it references any subjects.*/
+            const char * strict_attrs[] = {"cond", cap->cond_raw, NULL};
+            lv_xml_strict_set_element(state, "if", cap->cond_raw ? strict_attrs : NULL);
             lv_xml_expr_t * ex = cap->cond_raw
                                   ? lv_xml_expr_compile(cap->cond_raw, frag_cond_resolver, &state->scope) : NULL;
+            lv_xml_strict_set_element(state, NULL, NULL);
             if(cap->cond_raw && ex == NULL) {
                 LV_LOG_WARN("<if>: failed to compile cond '%s'; treated as false", cap->cond_raw);
             }

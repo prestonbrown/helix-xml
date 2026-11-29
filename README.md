@@ -63,6 +63,7 @@ Features added here that upstream's engine does not have:
 | Inline element text | `<label>Hello</label>` sets `text` and synthesizes a translation tag |
 | `float` and `color` subjects | Upstream supports only `int` and `string` |
 | `<subject name= type= value=>` | Single-tag subject declarations (upstream's tag-per-type form also parses) |
+| Strict bindings | `lv_xml_set_strict(true)` reports every subject or callback name the XML wrote that is not registered when it is parsed, naming the component, element and attribute, and counts them (`lv_xml_get_unresolved_count()`) so a test can require zero ([docs/BINDINGS.md](docs/BINDINGS.md#strict-bindings)). Off by default (`LV_XML_STRICT_BINDINGS_DEFAULT`) |
 | Authored inline colors | Every inline `style_*` color written as a global `#const` or a literal is recorded on its object; `lv_xml_obj_has_authored_style()` tells bulk recolor code to keep off, and `lv_xml_reapply_token_styles()` re-resolves the `#const` ones after `lv_xml_set_const()`, skipping colors other code has changed since; `lv_xml_reapply_style_tokens()` does the same for `#const` colors in named `<style>`s |
 
 Full reference for the reactive surface — subjects, every binding element, the

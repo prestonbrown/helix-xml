@@ -376,3 +376,36 @@ mistakes surface as *nothing happening*:
 
 Warnings are emitted through LVGL's log; raise its level when a binding appears
 inert.
+
+### Strict bindings
+
+Every by-name reference (`bind_*=`, `subject=`, `cond=`, `expr=` on a
+`<subject_expr>`, `<repeat count=>`, `callback=`) is resolved once, when the
+widget is built. With the default settings a name that is not registered at that
+moment logs `No subject was found with name "x".` (or `No event was found`) and
+the widget stays unbound for good. Strict bindings make that miss precise and
+countable:
+
+```c
+lv_xml_set_strict(true);                       /* or -DLV_XML_STRICT_BINDINGS_DEFAULT=1 */
+lv_xml_set_unresolved_cb(my_cb, my_data);      /* optional; default is one LV_LOG_ERROR line */
+lv_xml_reset_unresolved_count();
+/* ... build UI ... */
+assert(lv_xml_get_unresolved_count() == 0);
+```
+
+Each miss is then reported once, as `lv_xml_unresolved_t`: the kind (subject or
+event callback), the component being built, the element, the attribute and its
+value after `$prop` substitution, and the missing name. Without a callback it is
+one ERROR line:
+
+```
+Unresolved subject `x`: <lv_label bind_text="x"> in `my_card` is not bound
+```
+
+Only names the XML wrote are judged: the missing name has to be an attribute
+value of the element being built, or an identifier inside one. A C++ widget
+probing an optional name of its own, or any lookup outside a parse, keeps the
+plain warning. Strict bindings change reporting only, never what gets built, and
+bind nothing late. The switch, callback and count survive `lv_xml_deinit()`.
+Covered by `test_strict_bindings.c`.

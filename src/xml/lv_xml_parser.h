@@ -153,6 +153,11 @@ struct _lv_xml_parser_state_t {
     const char * token_values[LV_XML_TOKEN_SLOTS];
     const char * token_names[LV_XML_TOKEN_SLOTS];
     uint8_t token_count;
+    /* The element being built and its attributes after `$prop` and `#const`
+     * substitution, for strict bindings to name where an unresolved reference
+     * came from (lv_xml_strict_private.h). Borrowed; NULL between elements. */
+    const char *  strict_element;
+    const char ** strict_attrs;
 };
 
 /**********************

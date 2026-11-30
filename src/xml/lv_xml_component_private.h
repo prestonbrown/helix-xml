@@ -195,6 +195,7 @@ typedef struct {
     lv_xml_component_scope_t * parent_scope;  /* stable pointer into a registered scope, or NULL */
     char **         parent_attrs;   /* deep-copied NULL-terminated snapshot, owned (or NULL) */
     void *          bind;           /* <if> only: lv_xml_expr_bind_t* handle; detached in the frag sweep. NULL for <repeat>. */
+    int8_t          if_branch;      /* <if> only: the branch built (1 true, 0 false), -1 before the first build */
 } xml_frag_record_t;
 
 typedef struct {

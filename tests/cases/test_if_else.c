@@ -499,6 +499,51 @@ static void test_a_multi_subject_cond_re_evaluates_on_every_operand(void)
 }
 
 /**
+ * A notify that leaves the cond's branch where it was rebuilds nothing.
+ *
+ * Every operand of `a and b gt c` fires the cond, so `b` moving from 1 to 2, or
+ * a bare lv_subject_notify() on `a`, re-evaluates it to the branch already
+ * built. That branch's widgets stay: the same objects, no second expansion. A
+ * rebuild builds the new expansion while the old one is still alive, so a
+ * rebuilt `t` can never share the old one's address. Code that cached a widget
+ * inside the branch keeps a live pointer across such a notify.
+ */
+static void test_a_notify_that_keeps_the_branch_leaves_its_widgets_alone(void)
+{
+    ASSERT_XML_REGISTERS("if_same_branch", COMP_MULTI_SUBJECT);
+
+    lv_xml_component_scope_t * scope = lv_xml_component_get_scope("if_same_branch");
+    TEST_ASSERT_NOT_NULL(scope);
+
+    lv_obj_t * view = XML_CREATE(helix_test_env_screen(), "if_same_branch", NULL);
+    lv_subject_t * a = lv_xml_get_subject(scope, "a");
+    lv_subject_t * b = lv_xml_get_subject(scope, "b");
+    TEST_ASSERT_NOT_NULL(a);
+    TEST_ASSERT_NOT_NULL(b);
+
+    helix_test_pump(30);
+    lv_obj_t * t = ASSERT_NAMED(view, "t");
+
+    lv_subject_set_int(b, 2);       /* 1 and (2 gt 0): still true */
+    lv_subject_notify(a);           /* a notify with no change at all */
+    helix_test_pump(50);
+    TEST_ASSERT_TRUE_MESSAGE(ASSERT_NAMED(view, "t") == t,
+                             "a same-branch notify rebuilt the branch");
+    ASSERT_CHILD_COUNT(ASSERT_NAMED(view, "root"), 1);
+
+    /* A real flip still rebuilds, both ways. */
+    lv_subject_set_int(a, 0);
+    helix_test_pump(50);
+    ASSERT_NO_NAMED(view, "t");
+    ASSERT_NAMED(view, "f");
+    lv_subject_set_int(a, 1);
+    helix_test_pump(50);
+    ASSERT_NAMED(view, "t");
+    ASSERT_NO_NAMED(view, "f");
+    ASSERT_CHILD_COUNT(ASSERT_NAMED(view, "root"), 1);
+}
+
+/**
  * Three flips before a single pump.
  *
  * Each rebuild reads the CURRENT subject value and reparents the outgoing roots
@@ -783,6 +828,7 @@ int main(void)
 
     RUN_TEST(test_reactive_cond_flips_the_built_branch_both_ways);
     RUN_TEST(test_a_multi_subject_cond_re_evaluates_on_every_operand);
+    RUN_TEST(test_a_notify_that_keeps_the_branch_leaves_its_widgets_alone);
     RUN_TEST(test_rapid_cond_churn_coalesces_to_the_final_value);
 
     RUN_TEST(test_a_cond_change_after_the_instance_is_deleted_is_harmless);

@@ -1948,10 +1948,14 @@ static void xml_frag_rebuild_cb(lv_observer_t * observer, lv_subject_t * subject
 /** <if> reactive trigger: pick the true/false slice from the new cond value and
  *  rebuild it (count=1). Runs on the main thread inside a UpdateQueue drain
  *  (subject-set path) and via lv_xml_expr_bind's immediate fire for the initial
- *  build. */
+ *  build. Every subject the cond reads fires it, so most fires choose the branch
+ *  already built; that branch stays as it is, widgets and all. */
 static void if_cond_changed_cb(void * record, int32_t value)
 {
     xml_frag_record_t * r = (xml_frag_record_t *)record;
+    const int8_t branch = value != 0 ? 1 : 0;
+    if(r->in_rebuild || r->if_branch == branch) return;
+    r->if_branch = branch;
     xml_frag_capture_t * cap = (xml_frag_capture_t *)r->capture;
     uint32_t lo, hi;
     if(value != 0) {
@@ -1985,6 +1989,7 @@ static xml_frag_record_t * xml_frag_retain(lv_xml_parser_state_t * state, xml_fr
     }
 
     lv_memzero(r, sizeof(*r));
+    r->if_branch = -1;                /*nothing built yet*/
     r->capture = cap;                 /*ownership moves into the record*/
     r->owner_scope = reg;             /*the frag_ll this node lives in; see the field's comment*/
 

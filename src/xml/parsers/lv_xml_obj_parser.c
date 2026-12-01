@@ -837,8 +837,11 @@ void lv_obj_xml_bind_style_prop_apply(lv_xml_parser_state_t * state, const char 
     void * item = lv_xml_state_get_parent(state);
     lv_observer_t * observer = lv_obj_bind_style_prop(item, prop, selector, subject);
     /*The subject owns a bound color: record it as an authored literal so bulk
-     *recoloring leaves it alone and a token reapply never rewrites it.*/
-    if(observer && subject->type == LV_SUBJECT_TYPE_COLOR) authored_style_note(item, prop, selector, NULL);
+     *recoloring leaves it alone. An inline token already recorded there stays:
+     *it still follows a theme switch while the subject holds its value.*/
+    if(observer && subject->type == LV_SUBJECT_TYPE_COLOR && !lv_xml_obj_has_authored_style(item, prop, selector)) {
+        authored_style_note(item, prop, selector, NULL);
+    }
 }
 
 /* The comparison a `bind_(flag|state)_if_<suffix>` tag asks for. `not_eq`, `lt`

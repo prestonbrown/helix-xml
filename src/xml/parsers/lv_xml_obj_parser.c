@@ -67,6 +67,8 @@ static lv_obj_flag_t flag_to_enum(const char * txt);
 static bool apply_styles(lv_xml_parser_state_t * state, lv_obj_t * obj, const char * name, const char * value);
 static void token_style_note(lv_xml_parser_state_t * state, lv_obj_t * obj, const char * prop_name,
                              lv_style_selector_t selector, const char * value);
+static void authored_style_note(lv_obj_t * obj, lv_style_prop_t prop, lv_style_selector_t selector,
+                                const char * const_name);
 static void screen_create_on_trigger_event_cb(lv_event_t * e);
 static void screen_load_on_trigger_event_cb(lv_event_t * e);
 static void delete_on_screen_unloaded_event_cb(lv_event_t * e);
@@ -833,7 +835,10 @@ void lv_obj_xml_bind_style_prop_apply(lv_xml_parser_state_t * state, const char 
     lv_style_selector_t selector = lv_xml_style_selector_text_to_enum(selector_str);
 
     void * item = lv_xml_state_get_parent(state);
-    lv_obj_bind_style_prop(item, prop, selector, subject);
+    lv_observer_t * observer = lv_obj_bind_style_prop(item, prop, selector, subject);
+    /*The subject owns a bound color: record it as an authored literal so bulk
+     *recoloring leaves it alone and a token reapply never rewrites it.*/
+    if(observer && subject->type == LV_SUBJECT_TYPE_COLOR) authored_style_note(item, prop, selector, NULL);
 }
 
 /* The comparison a `bind_(flag|state)_if_<suffix>` tag asks for. `not_eq`, `lt`
@@ -1752,6 +1757,14 @@ static void token_style_note(lv_xml_parser_state_t * state, lv_obj_t * obj, cons
 
     lv_style_prop_t prop = lv_xml_style_prop_to_enum(prop_name + 6);
     if(prop == LV_STYLE_PROP_INV) return;
+    authored_style_note(obj, prop, selector, const_name);
+}
+
+/** Record the local color `obj` now holds for prop+selector as authored, under
+ *  `const_name` (NULL: a literal, which a token reapply never rewrites). */
+static void authored_style_note(lv_obj_t * obj, lv_style_prop_t prop, lv_style_selector_t selector,
+                                const char * const_name)
+{
     token_style_record_t * rec = token_style_find(obj);
     token_style_entry_t * entry = token_style_entry(rec, prop, selector);
 

@@ -796,23 +796,23 @@ lv_result_t lv_xml_unregister_subject(lv_xml_component_scope_t * scope, const ch
     if(scope == NULL) scope = lv_xml_component_get_scope("globals");
     if(scope == NULL) return LV_RESULT_INVALID;
 
-    lv_xml_subject_t * s;
-    LV_LL_READ(&scope->subjects_ll, s) {
-        if(lv_streq(s->name, name)) {
-            /* Same ownership split as scope teardown: an owned subject dies with
-             * its record, a borrowed one belongs to the caller and is only
-             * dropped. Freeing unconditionally would abort on C++ storage;
-             * freeing nothing leaked every parser-allocated subject removed by
-             * name. */
-            /* Out of the index first: it hashes s->name, which the release frees. */
-            if(scope->indexed) lv_xml_name_index_remove(&scope->subject_index, s);
-            lv_xml_subject_record_release(s);
-            lv_ll_remove(&scope->subjects_ll, s);
-            lv_free(s); /* the record; s->subject was handled above */
-            return LV_RESULT_OK;
-        }
-    }
-    return LV_RESULT_INVALID;
+    /* The same lookup registration uses: the globals scope holds every subject
+     * the app publishes, and a linear walk here made each owner's teardown
+     * quadratic in that count. */
+    lv_xml_subject_t * s = scope_find_subject(scope, name);
+    if(s == NULL) return LV_RESULT_INVALID;
+
+    /* Same ownership split as scope teardown: an owned subject dies with
+     * its record, a borrowed one belongs to the caller and is only
+     * dropped. Freeing unconditionally would abort on C++ storage;
+     * freeing nothing leaked every parser-allocated subject removed by
+     * name. */
+    /* Out of the index first: it hashes s->name, which the release frees. */
+    if(scope->indexed) lv_xml_name_index_remove(&scope->subject_index, s);
+    lv_xml_subject_record_release(s);
+    lv_ll_remove(&scope->subjects_ll, s);
+    lv_free(s); /* the record; s->subject was handled above */
+    return LV_RESULT_OK;
 }
 
 

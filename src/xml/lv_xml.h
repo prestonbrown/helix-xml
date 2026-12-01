@@ -191,8 +191,9 @@ const char * lv_xml_get_const_silent(lv_xml_component_scope_t * scope, const cha
  * should leave these alone. A later inline write of the same property and
  * selector replaces the entry. Only color properties are tracked. A color
  * passed through a component `$prop` counts as a literal (its token name is
- * lost at the instance tag); one from a named `<style>` or a direct LVGL call
- * is not authored.
+ * lost at the instance tag), and so does a `<bind_style_prop>` to a color
+ * subject, whose observer owns the value; one from a named `<style>` or a
+ * direct LVGL call is not authored.
  * @param obj       the object to ask about
  * @param prop      e.g. `LV_STYLE_TEXT_COLOR`
  * @param selector  the exact selector the attribute named, e.g. `LV_PART_MAIN | LV_STATE_CHECKED`

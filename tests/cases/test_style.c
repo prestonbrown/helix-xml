@@ -945,7 +945,8 @@ static void test_a_color_passed_through_a_component_prop_keeps_its_token(void)
 
 /** A subject-bound `<if>` body is rebuilt from a snapshot of the instance's
  *  attributes. A `#const` passed down through a `$prop` into that body is
- *  resolved again at each rebuild, as the const is then, and stays a token. */
+ *  resolved again at each rebuild, as the const is then, and stays a token;
+ *  `${tint}` composed into text sees the const's value, not its name. */
 static void test_a_prop_token_color_in_a_rebuilt_if_body_resolves_fresh_and_stays_a_token(void)
 {
     TEST_ASSERT_EQUAL_INT(LV_RESULT_OK, (int)lv_xml_register_const(NULL, "tok_accent", "0xFF8800"));
@@ -955,7 +956,9 @@ static void test_a_prop_token_color_in_a_rebuilt_if_body_resolves_fresh_and_stay
                          "  <subjects><subject name=\"on\" type=\"int\" value=\"1\"/></subjects>"
                          "  <view extends=\"lv_obj\">"
                          "    <if cond=\"on gt 0\">"
-                         "<lv_obj name=\"box\" style_bg_color=\"$tint\"/><else/><lv_obj name=\"off\"/>"
+                         "<lv_obj name=\"box\" style_bg_color=\"$tint\"/>"
+                         "<lv_label name=\"lbl\" text=\"tint ${tint}\"/>"
+                         "<else/><lv_obj name=\"off\"/>"
                          "</if>"
                          "  </view>"
                          "</component>");
@@ -964,6 +967,7 @@ static void test_a_prop_token_color_in_a_rebuilt_if_body_resolves_fresh_and_stay
                          "  <view extends=\"lv_obj\">"
                          "    <frag_tint name=\"via_token\" tint=\"#tok_accent\"/>"
                          "    <frag_tint name=\"via_literal\" tint=\"0x123456\"/>"
+                         "    <frag_tint name=\"via_same_text\" tint=\"0xFF8800\"/>"
                          "  </view>"
                          "</component>");
     lv_obj_t * root = XML_CREATE(helix_test_env_screen(), "frag_tint_user", NULL);
@@ -983,9 +987,14 @@ static void test_a_prop_token_color_in_a_rebuilt_if_body_resolves_fresh_and_stay
 
     lv_obj_t * tok_box = ASSERT_NAMED(ASSERT_NAMED(root, "via_token"), "box");
     lv_obj_t * lit_box = ASSERT_NAMED(ASSERT_NAMED(root, "via_literal"), "box");
+    lv_obj_t * same_box = ASSERT_NAMED(ASSERT_NAMED(root, "via_same_text"), "box");
     TEST_ASSERT_EQUAL_HEX32(0x00AA11, local_color(tok_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
     TEST_ASSERT_EQUAL_HEX32(0x123456, local_color(lit_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
+    /* The same text as the const's first value is still the author's literal. */
+    TEST_ASSERT_EQUAL_HEX32(0xFF8800, local_color(same_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
     TEST_ASSERT_TRUE(lv_xml_obj_has_authored_style(tok_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
+    TEST_ASSERT_EQUAL_STRING("tint 0x00AA11",
+                             lv_label_get_text(ASSERT_NAMED(ASSERT_NAMED(root, "via_token"), "lbl")));
 
     TEST_ASSERT_EQUAL_INT(LV_RESULT_OK, (int)lv_xml_set_const(NULL, "tok_accent", "0x2233CC"));
     lv_xml_reapply_token_styles(root);

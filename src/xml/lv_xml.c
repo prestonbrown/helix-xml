@@ -85,7 +85,7 @@ static void apply_pending_inline_text(lv_xml_parser_state_t * state, const char 
 static const char ** imply_translation_tags(lv_xml_parser_state_t * state, const char * name,
                                            const char ** attrs);
 static void free_pcdata_ll(lv_xml_parser_state_t * state);
-static char ** xml_frag_copy_attrs(const char ** attrs);
+static char ** xml_frag_copy_attrs(const char ** attrs, bool name_consts);
 static void xml_frag_buffer_event(xml_frag_capture_t * cap, int kind, const char * name,
                                   const char ** attrs);
 static void xml_frag_capture_free(xml_frag_capture_t * cap);
@@ -113,6 +113,8 @@ static void apply_slot_tag_attrs(lv_xml_parser_state_t * state, const char ** at
 static void note_style_value(lv_xml_parser_state_t * state, const char * attr_name, const char * value,
                              const char * const_name);
 static void note_param_style_color(lv_xml_parser_state_t * state, const char * attr_name, const char * value);
+static const char * global_const_name_of(const char * value);
+static const char * global_const_ref_value(const char * value);
 static void create_timeline_instances(lv_xml_parser_state_t * state);
 static void get_timeline_from_event_cb(lv_event_t * e);
 static void free_timelines_event_cb(lv_event_t * e);
@@ -1270,7 +1272,8 @@ static void resolve_params(lv_xml_parser_state_t * state, lv_xml_component_scope
             if(pipe) {
                 /*Reattach the literal `|ref` suffix to the resolved value (empty
                  *if the param was unset with no default).*/
-                item_attrs[i + 1] = xml_state_concat2(state, ext_value ? ext_value : "", pipe);
+                const char * ref_value = global_const_ref_value(ext_value);
+                item_attrs[i + 1] = xml_state_concat2(state, ref_value ? ref_value : "", pipe);
             }
             else if(ext_value) {
                 item_attrs[i + 1] = ext_value;
@@ -1337,26 +1340,47 @@ static bool is_style_color_attr(const char * attr_name)
     return len > 6 + 5 && lv_memcmp(attr_name + len - 5, "color", 5) == 0;
 }
 
+/** `value`, or for a `#name` reference to a global const, that const's
+ *  current value. */
+static const char * global_const_ref_value(const char * value)
+{
+    if(value && value[0] == '#' && !is_hex_color(&value[1])) {
+        const char * resolved = lv_xml_get_const_silent(NULL, &value[1]);
+        if(resolved) return resolved;
+    }
+    return value;
+}
+
+/** The name of the global const whose stored value IS `value` (the same
+ *  pointer, not equal text), or NULL. resolve_consts writes that stored pointer
+ *  into an attribute, so the pointer identifies the `#const` the author wrote;
+ *  a literal with the same text, or a component-local const, is a different
+ *  string and matches nothing. */
+static const char * global_const_name_of(const char * value)
+{
+    lv_xml_component_scope_t * globals = lv_xml_component_get_scope("globals");
+    if(globals == NULL || value == NULL) return NULL;
+    lv_xml_const_t * cnst;
+    LV_LL_READ(&globals->const_ll, cnst) {
+        if(cnst->value == value) return cnst->name;
+    }
+    return NULL;
+}
+
 /** A `$prop` substituted into a `style_*color` attribute carries the instance
  *  tag's value. When that tag wrote a global `#const`, the value is that
- *  const's own string (resolve_consts hands out the stored pointer, and every
- *  `$prop` hop copies it), so the pointer names the const and the color stays a
- *  token that lv_xml_reapply_token_styles() follows. Any other value (a literal,
- *  a component-local const) matches no global const and stays a literal. */
+ *  const's stored string: a `$prop` hop passes the pointer on, and a retained
+ *  `<if>`/`<repeat>` body's attribute snapshot writes it back as `#name`
+ *  (xml_frag_copy_attrs), which resolve_consts resolves and notes again. So the
+ *  color stays a token that lv_xml_reapply_token_styles() follows. Any other
+ *  value (a literal, a component-local const) stays a literal. */
 static void note_param_style_color(lv_xml_parser_state_t * state, const char * attr_name, const char * value)
 {
     if(state == NULL || !is_style_color_attr(attr_name)) return;
     /*A `#name` still unresolved (a prop default) is noted by resolve_consts.*/
     if(value[0] == '#' && !is_hex_color(&value[1])) return;
-    lv_xml_component_scope_t * globals = lv_xml_component_get_scope("globals");
-    if(globals == NULL) return;
-    lv_xml_const_t * cnst;
-    LV_LL_READ(&globals->const_ll, cnst) {
-        if(cnst->value == value) {
-            note_style_value(state, attr_name, value, cnst->name);
-            return;
-        }
-    }
+    const char * const_name = global_const_name_of(value);
+    if(const_name) note_style_value(state, attr_name, value, const_name);
 }
 
 static void resolve_consts(lv_xml_parser_state_t * state, const char ** item_attrs,
@@ -1645,8 +1669,11 @@ static void free_pcdata_ll(lv_xml_parser_state_t * state)
 
 /** Deep-copy a NULL-terminated name/value attribute array. The copies keep any
  *  `$`/`#` sigils intact so each replay iteration's resolve_params/resolve_consts
- *  run against pristine values. */
-static char ** xml_frag_copy_attrs(const char ** attrs)
+ *  run against pristine values. With `name_consts`, a value that is a global
+ *  const's stored string (an instance tag's resolved `#const`) is copied as
+ *  `#name` instead: lv_xml_set_const() frees that string, and a rebuild must
+ *  resolve the const as it is then, and record it as a token. */
+static char ** xml_frag_copy_attrs(const char ** attrs, bool name_consts)
 {
     size_t n = 0;
     if(attrs) {
@@ -1655,7 +1682,8 @@ static char ** xml_frag_copy_attrs(const char ** attrs)
     char ** out = lv_malloc(sizeof(char *) * (n + 1));
     if(out == NULL) return NULL;
     for(size_t i = 0; i < n; i++) {
-        size_t len = lv_strlen(attrs[i]);
+        const char * const_name = (name_consts && (i % 2) == 1) ? global_const_name_of(attrs[i]) : NULL;
+        size_t len = const_name ? lv_strlen(const_name) + 1 : lv_strlen(attrs[i]);
         out[i] = lv_malloc(len + 1);
         if(out[i] == NULL) {
             /*Roll back what we have to avoid a leak on OOM*/
@@ -1663,7 +1691,13 @@ static char ** xml_frag_copy_attrs(const char ** attrs)
             lv_free(out);
             return NULL;
         }
-        lv_memcpy(out[i], attrs[i], len + 1);
+        if(const_name) {
+            out[i][0] = '#';
+            lv_memcpy(out[i] + 1, const_name, len);
+        }
+        else {
+            lv_memcpy(out[i], attrs[i], len + 1);
+        }
     }
     out[n] = NULL;
     return out;
@@ -1699,7 +1733,7 @@ static void xml_frag_buffer_event(xml_frag_capture_t * cap, int kind, const char
     lv_memcpy(ev->name, name, len + 1);
 
     if(kind == 0) {
-        ev->attrs = xml_frag_copy_attrs(attrs);
+        ev->attrs = xml_frag_copy_attrs(attrs, false);
     }
 
     cap->event_count++;
@@ -2033,7 +2067,7 @@ static xml_frag_record_t * xml_frag_retain(lv_xml_parser_state_t * state, xml_fr
 
     r->scope = state->scope;          /*value snapshot; read-only during rebuild*/
     r->parent_scope = state->parent_scope;
-    r->parent_attrs = state->parent_attrs ? xml_frag_copy_attrs(state->parent_attrs) : NULL;
+    r->parent_attrs = state->parent_attrs ? xml_frag_copy_attrs(state->parent_attrs, true) : NULL;
 
     /*The capture is now owned by the record; detach it from the live parse state
      *before the caller wires the observer so the live state never double-frees it.*/
@@ -2228,6 +2262,14 @@ static bool xml_token_is_bare_identifier(const char * s)
     return true;
 }
 
+/** The parent attribute `name` as a value: a `#const` reference, which a
+ *  retained body's attribute snapshot holds in place of a resolved const (see
+ *  xml_frag_copy_attrs), resolves to the global const's current value. */
+static const char * parent_attr_value(lv_xml_parser_state_t * state, const char * name)
+{
+    return global_const_ref_value(lv_xml_get_value_of(state->parent_attrs, name));
+}
+
 /** Resolve a single `${name}` token. `${i}` yields the current `<repeat>` loop
  *  index (only meaningful during replay); any other name resolves against the
  *  component's parent attributes then its param defaults. `scratch` backs the
@@ -2241,7 +2283,7 @@ static const char * xml_compose_lookup(lv_xml_parser_state_t * state, const char
         lv_snprintf(scratch, scratch_sz, "%d", (int)rc->current_index);
         return scratch;
     }
-    const char * v = lv_xml_get_value_of(state->parent_attrs, name);
+    const char * v = parent_attr_value(state, name);
     /*An unresolved param passed down as a `$`-sigil is not a usable value.*/
     if(v == NULL || v[0] == '$') v = get_param_default(&state->scope, name);
     return v; /*may be NULL*/
@@ -2293,7 +2335,7 @@ static lv_subject_t * xml_compose_expr_resolver(void * vctx, const char * name)
     /* 2. numeric component-param / parent-attr -> transient int operand.
      *    Mirrors xml_compose_lookup's param resolution (parent attrs, then default). */
     {
-        const char * pv = lv_xml_get_value_of(c->state->parent_attrs, name);
+        const char * pv = parent_attr_value(c->state, name);
         if(pv == NULL || pv[0] == '$') pv = get_param_default(&c->state->scope, name);
         if(pv && xml_str_is_integer(pv)) {
             if(c->param_count >= XML_COMPOSE_EXPR_MAX_OPERANDS) return NULL;

@@ -900,15 +900,29 @@ static void test_a_color_passed_through_a_component_prop_keeps_its_token(void)
                          "    <tint_box name=\"via_literal\" tint=\"0x123456\"/>"
                          "    <tint_box name=\"via_hex\" tint=\"#123456\"/>"
                          "    <tint_wrap name=\"via_two_hops\" wrap_tint=\"#tok_accent\"/>"
+                         "    <tint_box name=\"via_same_text\" tint=\"0xFF8800\"/>"
+                         "  </view>"
+                         "</component>");
+    /* A component-local const of the same name and value is not the global one. */
+    ASSERT_XML_REGISTERS("tint_local_user",
+                         "<component>"
+                         "  <consts><color name=\"tok_accent\" value=\"0xFF8800\"/></consts>"
+                         "  <view extends=\"lv_obj\">"
+                         "    <tint_box name=\"via_local\" tint=\"#tok_accent\"/>"
                          "  </view>"
                          "</component>");
     lv_obj_t * root = XML_CREATE(helix_test_env_screen(), "tint_user", NULL);
+    lv_obj_t * local_root = XML_CREATE(helix_test_env_screen(), "tint_local_user", NULL);
     helix_test_pump(30);
 
     lv_obj_t * tok_box = ASSERT_NAMED(ASSERT_NAMED(root, "via_token"), "box");
     lv_obj_t * lit_box = ASSERT_NAMED(ASSERT_NAMED(root, "via_literal"), "box");
     lv_obj_t * hex_box = ASSERT_NAMED(ASSERT_NAMED(root, "via_hex"), "box");
     lv_obj_t * hop_box = ASSERT_NAMED(ASSERT_NAMED(ASSERT_NAMED(root, "via_two_hops"), "inner"), "box");
+    lv_obj_t * same_box = ASSERT_NAMED(ASSERT_NAMED(root, "via_same_text"), "box");
+    lv_obj_t * local_box = ASSERT_NAMED(ASSERT_NAMED(local_root, "via_local"), "box");
+    TEST_ASSERT_EQUAL_HEX32(0xFF8800, local_color(same_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
+    TEST_ASSERT_EQUAL_HEX32(0xFF8800, local_color(local_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
     TEST_ASSERT_EQUAL_HEX32(0xFF8800, local_color(tok_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
     TEST_ASSERT_EQUAL_HEX32(0x123456, local_color(lit_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
     TEST_ASSERT_EQUAL_HEX32(0x123456, local_color(hex_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
@@ -920,10 +934,63 @@ static void test_a_color_passed_through_a_component_prop_keeps_its_token(void)
 
     TEST_ASSERT_EQUAL_INT(LV_RESULT_OK, (int)lv_xml_set_const(NULL, "tok_accent", "0x00AA11"));
     lv_xml_reapply_token_styles(root);
+    lv_xml_reapply_token_styles(local_root);
     TEST_ASSERT_EQUAL_HEX32(0x00AA11, local_color(tok_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
     TEST_ASSERT_EQUAL_HEX32(0x00AA11, local_color(hop_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
     TEST_ASSERT_EQUAL_HEX32(0x123456, local_color(lit_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
     TEST_ASSERT_EQUAL_HEX32(0x123456, local_color(hex_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
+    TEST_ASSERT_EQUAL_HEX32(0xFF8800, local_color(same_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
+    TEST_ASSERT_EQUAL_HEX32(0xFF8800, local_color(local_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
+}
+
+/** A subject-bound `<if>` body is rebuilt from a snapshot of the instance's
+ *  attributes. A `#const` passed down through a `$prop` into that body is
+ *  resolved again at each rebuild, as the const is then, and stays a token. */
+static void test_a_prop_token_color_in_a_rebuilt_if_body_resolves_fresh_and_stays_a_token(void)
+{
+    TEST_ASSERT_EQUAL_INT(LV_RESULT_OK, (int)lv_xml_register_const(NULL, "tok_accent", "0xFF8800"));
+    ASSERT_XML_REGISTERS("frag_tint",
+                         "<component>"
+                         "  <api><prop name=\"tint\" type=\"color\" default=\"0x00FF00\"/></api>"
+                         "  <subjects><subject name=\"on\" type=\"int\" value=\"1\"/></subjects>"
+                         "  <view extends=\"lv_obj\">"
+                         "    <if cond=\"on gt 0\">"
+                         "<lv_obj name=\"box\" style_bg_color=\"$tint\"/><else/><lv_obj name=\"off\"/>"
+                         "</if>"
+                         "  </view>"
+                         "</component>");
+    ASSERT_XML_REGISTERS("frag_tint_user",
+                         "<component>"
+                         "  <view extends=\"lv_obj\">"
+                         "    <frag_tint name=\"via_token\" tint=\"#tok_accent\"/>"
+                         "    <frag_tint name=\"via_literal\" tint=\"0x123456\"/>"
+                         "  </view>"
+                         "</component>");
+    lv_obj_t * root = XML_CREATE(helix_test_env_screen(), "frag_tint_user", NULL);
+    lv_xml_component_scope_t * scope = lv_xml_component_get_scope("frag_tint");
+    TEST_ASSERT_NOT_NULL(scope);
+    lv_subject_t * on = lv_xml_get_subject(scope, "on");
+    TEST_ASSERT_NOT_NULL_MESSAGE(on, "the scope subject driving the <if> is missing");
+    helix_test_pump(30);
+    TEST_ASSERT_EQUAL_HEX32(0xFF8800, local_color(ASSERT_NAMED(ASSERT_NAMED(root, "via_token"), "box"),
+                                                  LV_STYLE_BG_COLOR, LV_PART_MAIN));
+
+    TEST_ASSERT_EQUAL_INT(LV_RESULT_OK, (int)lv_xml_set_const(NULL, "tok_accent", "0x00AA11"));
+    lv_subject_set_int(on, 0);
+    helix_test_pump(50);
+    lv_subject_set_int(on, 1);
+    helix_test_pump(50);
+
+    lv_obj_t * tok_box = ASSERT_NAMED(ASSERT_NAMED(root, "via_token"), "box");
+    lv_obj_t * lit_box = ASSERT_NAMED(ASSERT_NAMED(root, "via_literal"), "box");
+    TEST_ASSERT_EQUAL_HEX32(0x00AA11, local_color(tok_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
+    TEST_ASSERT_EQUAL_HEX32(0x123456, local_color(lit_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
+    TEST_ASSERT_TRUE(lv_xml_obj_has_authored_style(tok_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
+
+    TEST_ASSERT_EQUAL_INT(LV_RESULT_OK, (int)lv_xml_set_const(NULL, "tok_accent", "0x2233CC"));
+    lv_xml_reapply_token_styles(root);
+    TEST_ASSERT_EQUAL_HEX32(0x2233CC, local_color(tok_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
+    TEST_ASSERT_EQUAL_HEX32(0x123456, local_color(lit_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
 }
 
 /** Instance attributes reach the view root through a filtered copy of the
@@ -2276,6 +2343,7 @@ int main(void)
     RUN_TEST(test_a_later_inline_write_replaces_the_record);
     RUN_TEST(test_literal_colors_are_authored_and_reapply_leaves_them);
     RUN_TEST(test_a_color_passed_through_a_component_prop_keeps_its_token);
+    RUN_TEST(test_a_prop_token_color_in_a_rebuilt_if_body_resolves_fresh_and_stays_a_token);
     RUN_TEST(test_a_component_style_token_color_follows_a_const_change);
     RUN_TEST(test_re_registering_a_style_property_as_a_literal_drops_its_token);
     RUN_TEST(test_style_token_reapply_reports_once_however_many_styles_changed);

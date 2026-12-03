@@ -110,6 +110,9 @@ static const char * xml_state_concat2(lv_xml_parser_state_t * state, const char 
 static void xml_state_free_composed(lv_xml_parser_state_t * state);
 static void destroy_partial_view(lv_xml_parser_state_t * state, lv_obj_t * parent, uint32_t children_before);
 static void apply_slot_tag_attrs(lv_xml_parser_state_t * state, const char ** attrs);
+static void note_style_value(lv_xml_parser_state_t * state, const char * attr_name, const char * value,
+                             const char * const_name);
+static void note_param_style_color(lv_xml_parser_state_t * state, const char * attr_name, const char * value);
 static void create_timeline_instances(lv_xml_parser_state_t * state);
 static void get_timeline_from_event_cb(lv_event_t * e);
 static void free_timelines_event_cb(lv_event_t * e);
@@ -1271,6 +1274,7 @@ static void resolve_params(lv_xml_parser_state_t * state, lv_xml_component_scope
             }
             else if(ext_value) {
                 item_attrs[i + 1] = ext_value;
+                note_param_style_color(state, item_attrs[i], ext_value);
             }
             else {
                 /*Not set and no default value either
@@ -1303,8 +1307,7 @@ static bool is_hex_color(const char * str)
 }
 
 /** Note which global const a `style_*` value came from, for apply_styles. A
- *  value with no note is an authored literal, including one substituted from a
- *  component `$prop`, whose token name was lost at the instance tag. */
+ *  value with no note is an authored literal. */
 static void note_style_value(lv_xml_parser_state_t * state, const char * attr_name, const char * value,
                              const char * const_name)
 {
@@ -1323,6 +1326,37 @@ static void note_style_value(lv_xml_parser_state_t * state, const char * attr_na
     state->token_values[state->token_count] = value;
     state->token_names[state->token_count] = const_name;
     state->token_count++;
+}
+
+/** True for a `style_*color` attribute, with or without a `-selector` suffix. */
+static bool is_style_color_attr(const char * attr_name)
+{
+    if(lv_strncmp(attr_name, "style_", 6) != 0) return false;
+    const char * end = lv_strchr(attr_name, '-');
+    size_t len = end ? (size_t)(end - attr_name) : lv_strlen(attr_name);
+    return len > 6 + 5 && lv_memcmp(attr_name + len - 5, "color", 5) == 0;
+}
+
+/** A `$prop` substituted into a `style_*color` attribute carries the instance
+ *  tag's value. When that tag wrote a global `#const`, the value is that
+ *  const's own string (resolve_consts hands out the stored pointer, and every
+ *  `$prop` hop copies it), so the pointer names the const and the color stays a
+ *  token that lv_xml_reapply_token_styles() follows. Any other value (a literal,
+ *  a component-local const) matches no global const and stays a literal. */
+static void note_param_style_color(lv_xml_parser_state_t * state, const char * attr_name, const char * value)
+{
+    if(state == NULL || !is_style_color_attr(attr_name)) return;
+    /*A `#name` still unresolved (a prop default) is noted by resolve_consts.*/
+    if(value[0] == '#' && !is_hex_color(&value[1])) return;
+    lv_xml_component_scope_t * globals = lv_xml_component_get_scope("globals");
+    if(globals == NULL) return;
+    lv_xml_const_t * cnst;
+    LV_LL_READ(&globals->const_ll, cnst) {
+        if(cnst->value == value) {
+            note_style_value(state, attr_name, value, cnst->name);
+            return;
+        }
+    }
 }
 
 static void resolve_consts(lv_xml_parser_state_t * state, const char ** item_attrs,

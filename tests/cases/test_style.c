@@ -872,10 +872,10 @@ static void test_literal_colors_are_authored_and_reapply_leaves_them(void)
     TEST_ASSERT_EQUAL_HEX32(0xFF8800, local_color(qr, LV_STYLE_BORDER_COLOR, LV_PART_MAIN));
 }
 
-/** A color reaching a view through a component `$prop` was resolved at the
- *  instance tag, so its token name is lost: it is an authored literal, kept
- *  from bulk recolor and never re-applied. */
-static void test_a_color_passed_through_a_component_prop_is_an_authored_literal(void)
+/** A color reaching a view through a component `$prop` is authored as the
+ *  instance tag wrote it: a global `#const` stays a token and follows a const
+ *  change, through every `$prop` hop, and a literal keeps its color. */
+static void test_a_color_passed_through_a_component_prop_keeps_its_token(void)
 {
     TEST_ASSERT_EQUAL_INT(LV_RESULT_OK, (int)lv_xml_register_const(NULL, "tok_accent", "0xFF8800"));
     ASSERT_XML_REGISTERS("tint_box",
@@ -885,11 +885,21 @@ static void test_a_color_passed_through_a_component_prop_is_an_authored_literal(
                          "    <lv_obj name=\"box\" style_bg_color=\"$tint\"/>"
                          "  </view>"
                          "</component>");
+    /* A wrapper that forwards its own prop, the way overlay_panel forwards bg_color. */
+    ASSERT_XML_REGISTERS("tint_wrap",
+                         "<component>"
+                         "  <api><prop name=\"wrap_tint\" type=\"color\" default=\"0x00FF00\"/></api>"
+                         "  <view extends=\"lv_obj\">"
+                         "    <tint_box name=\"inner\" tint=\"$wrap_tint\"/>"
+                         "  </view>"
+                         "</component>");
     ASSERT_XML_REGISTERS("tint_user",
                          "<component>"
                          "  <view extends=\"lv_obj\">"
                          "    <tint_box name=\"via_token\" tint=\"#tok_accent\"/>"
                          "    <tint_box name=\"via_literal\" tint=\"0x123456\"/>"
+                         "    <tint_box name=\"via_hex\" tint=\"#123456\"/>"
+                         "    <tint_wrap name=\"via_two_hops\" wrap_tint=\"#tok_accent\"/>"
                          "  </view>"
                          "</component>");
     lv_obj_t * root = XML_CREATE(helix_test_env_screen(), "tint_user", NULL);
@@ -897,14 +907,23 @@ static void test_a_color_passed_through_a_component_prop_is_an_authored_literal(
 
     lv_obj_t * tok_box = ASSERT_NAMED(ASSERT_NAMED(root, "via_token"), "box");
     lv_obj_t * lit_box = ASSERT_NAMED(ASSERT_NAMED(root, "via_literal"), "box");
+    lv_obj_t * hex_box = ASSERT_NAMED(ASSERT_NAMED(root, "via_hex"), "box");
+    lv_obj_t * hop_box = ASSERT_NAMED(ASSERT_NAMED(ASSERT_NAMED(root, "via_two_hops"), "inner"), "box");
     TEST_ASSERT_EQUAL_HEX32(0xFF8800, local_color(tok_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
     TEST_ASSERT_EQUAL_HEX32(0x123456, local_color(lit_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
+    TEST_ASSERT_EQUAL_HEX32(0x123456, local_color(hex_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
+    TEST_ASSERT_EQUAL_HEX32(0xFF8800, local_color(hop_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
     TEST_ASSERT_TRUE(lv_xml_obj_has_authored_style(tok_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
     TEST_ASSERT_TRUE(lv_xml_obj_has_authored_style(lit_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
+    TEST_ASSERT_TRUE(lv_xml_obj_has_authored_style(hex_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
+    TEST_ASSERT_TRUE(lv_xml_obj_has_authored_style(hop_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
 
     TEST_ASSERT_EQUAL_INT(LV_RESULT_OK, (int)lv_xml_set_const(NULL, "tok_accent", "0x00AA11"));
     lv_xml_reapply_token_styles(root);
-    TEST_ASSERT_EQUAL_HEX32(0xFF8800, local_color(tok_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
+    TEST_ASSERT_EQUAL_HEX32(0x00AA11, local_color(tok_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
+    TEST_ASSERT_EQUAL_HEX32(0x00AA11, local_color(hop_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
+    TEST_ASSERT_EQUAL_HEX32(0x123456, local_color(lit_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
+    TEST_ASSERT_EQUAL_HEX32(0x123456, local_color(hex_box, LV_STYLE_BG_COLOR, LV_PART_MAIN));
 }
 
 /** Instance attributes reach the view root through a filtered copy of the
@@ -2256,7 +2275,7 @@ int main(void)
     RUN_TEST(test_token_color_on_a_label_is_recorded_through_the_obj_apply_chain);
     RUN_TEST(test_a_later_inline_write_replaces_the_record);
     RUN_TEST(test_literal_colors_are_authored_and_reapply_leaves_them);
-    RUN_TEST(test_a_color_passed_through_a_component_prop_is_an_authored_literal);
+    RUN_TEST(test_a_color_passed_through_a_component_prop_keeps_its_token);
     RUN_TEST(test_a_component_style_token_color_follows_a_const_change);
     RUN_TEST(test_re_registering_a_style_property_as_a_literal_drops_its_token);
     RUN_TEST(test_style_token_reapply_reports_once_however_many_styles_changed);

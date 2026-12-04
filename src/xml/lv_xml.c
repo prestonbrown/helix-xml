@@ -23,6 +23,7 @@
 
 #include "lv_xml.h"
 #include "lv_xml_base_types.h"
+#include "lv_xml_px_scale.h"
 #include "lv_xml_parser.h"
 #include "lv_xml_component.h"
 #include "lv_xml_component_private.h"
@@ -1174,6 +1175,27 @@ static const char * get_param_default(lv_xml_component_scope_t * scope, const ch
     return NULL;
 }
 
+/** `value` for a length attribute, scaled by the app's UI scale when it is a
+ *  literal number (lv_xml_px_scale.h); the scaled text is owned by `state`. */
+static const char * scaled_length_value(lv_xml_parser_state_t * state, const char * attr_name,
+                                        const char * value)
+{
+    if(state == NULL || value == NULL || !lv_xml_attr_is_length(attr_name)) return value;
+    char buf[16];
+    const char * scaled = lv_xml_scale_px_literal(value, buf, sizeof(buf));
+    if(scaled == value) return value;
+    return xml_state_concat2(state, scaled, NULL);
+}
+
+/** Scale every literal length an element wrote on itself. */
+static void scale_literal_lengths(lv_xml_parser_state_t * state, const char ** attrs)
+{
+    if(attrs == NULL) return;
+    for(uint32_t i = 0; attrs[i]; i += 2) {
+        attrs[i + 1] = scaled_length_value(state, attrs[i], attrs[i + 1]);
+    }
+}
+
 static void resolve_params(lv_xml_parser_state_t * state, lv_xml_component_scope_t * item_scope,
                            lv_xml_component_scope_t * parent_scope,
                            const char ** item_attrs, const char ** parent_attrs)
@@ -1246,12 +1268,14 @@ static void resolve_params(lv_xml_parser_state_t * state, lv_xml_component_scope
                 continue;
             }
             const char * ext_value = lv_xml_get_value_of(parent_attrs, lookup_name);
+            bool from_default = false;
             if(ext_value) {
                 /*If the value is not resolved earlier (e.g. it's a top level element created manually)
                  * use the default value. Note: Only check for '$' (unresolved props), not '#' which
                  * indicates const/token references that will be resolved by resolve_consts later.*/
                 if(ext_value[0] == '$') {
                     ext_value = get_param_default(item_scope, lookup_name);
+                    from_default = true;
                 }
                 else if(lv_streq(type, "style")) {
                     lv_xml_style_t * s = lv_xml_get_style_by_name(parent_scope, ext_value);
@@ -1262,13 +1286,19 @@ static void resolve_params(lv_xml_parser_state_t * state, lv_xml_component_scope
                         LV_LOG_WARN("style '%s' referenced on '%s' not found; using default",
                                     ext_value, item_scope->name);
                         ext_value = get_param_default(item_scope, lookup_name);
+                        from_default = true;
                     }
                 }
             }
             else {
                 /*If the API attribute is not provide don't set it*/
                 ext_value = get_param_default(item_scope, lookup_name);
+                from_default = true;
             }
+            /*A prop's default is written in the component's <api>, so a literal
+             *one is scaled where it lands, as it would be written on the element.
+             *A value the instance passed was scaled where the instance wrote it.*/
+            if(from_default && !pipe) ext_value = scaled_length_value(state, item_attrs[i], ext_value);
             if(pipe) {
                 /*Reattach the literal `|ref` suffix to the resolved value (empty
                  *if the param was unset with no default).*/
@@ -2722,6 +2752,9 @@ static void view_start_element_impl(lv_xml_parser_state_t * state, const char * 
     attrs = imply_translation_tags(state, name, attrs);
 
     state->token_count = 0;
+    /*Before any `$prop` or `#const` is substituted: only what this element
+     *wrote as a literal is scaled here.*/
+    scale_literal_lengths(state, attrs);
     resolve_params(state, &state->scope, state->parent_scope, attrs, state->parent_attrs);
 
     resolve_consts(state, attrs, &state->scope);

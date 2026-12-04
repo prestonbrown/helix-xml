@@ -14,6 +14,7 @@
 
 #include "lv_xml_base_types.h"
 #include "lv_xml_parser.h"
+#include "lv_xml_px_scale.h"
 #include "lv_xml_style.h"
 #include "lv_xml_utils.h"
 #include "lv_xml_component_private.h"
@@ -170,6 +171,12 @@ lv_result_t lv_xml_register_style(lv_xml_component_scope_t * scope, const char *
         size_t name_len = lv_strlen(name);
         if(name_len > 5 && lv_memcmp(name + name_len - 5, "color", 5) == 0) {
             style_token_note(xml_style, name, token_name);
+        }
+
+        /*A literal length grows with the app's UI scale; a const is the app's own.*/
+        char scaled_buf[16];
+        if(attrs[i + 1][0] != '#' && lv_xml_style_prop_is_length(name)) {
+            value = lv_xml_scale_px_literal(value, scaled_buf, sizeof(scaled_buf));
         }
 
         if(lv_streq(value, "remove")) {

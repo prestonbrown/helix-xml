@@ -26,6 +26,7 @@ extern "C" {
 #include "lv_xml_widget.h"
 #include "lv_xml_load.h"
 #include "lv_xml_strict.h"
+#include "lv_xml_px_scale.h"
 
 /*********************
  *      DEFINES

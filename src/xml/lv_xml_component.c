@@ -48,7 +48,7 @@ typedef struct {
  **********************/
 static void start_metadata_handler(void * user_data, const char * name, const char ** attrs);
 static void end_metadata_handler(void * user_data, const char * name);
-static void process_const_element(lv_xml_parser_state_t * state, const char ** attrs);
+static void process_const_element(lv_xml_parser_state_t * state, const char * type, const char ** attrs);
 static void process_font_element(lv_xml_parser_state_t * state, const char * type, const char ** attrs);
 static void process_image_element(lv_xml_parser_state_t * state, const char * type, const char ** attrs);
 static void process_prop_element(lv_xml_parser_state_t * state, const char * name, const char ** attrs);
@@ -100,6 +100,8 @@ static lv_xml_component_scope_t * global_scope_p;
 static lv_xml_name_index_t component_scope_index;
 
 static lv_xml_component_loader_cb_t component_loader;
+/** Rewrites each `<px>` const's value as a component registers it, or NULL. */
+static lv_xml_px_const_transform_cb_t px_const_transform;
 /** Set while the loader runs: it registers through this file, which looks names up. */
 static bool component_loader_running;
 
@@ -560,6 +562,11 @@ void lv_xml_name_index_clear(lv_xml_name_index_t * idx)
 void lv_xml_set_component_loader(lv_xml_component_loader_cb_t cb)
 {
     component_loader = cb;
+}
+
+void lv_xml_set_px_const_transform(lv_xml_px_const_transform_cb_t cb)
+{
+    px_const_transform = cb;
 }
 
 lv_xml_component_scope_t * lv_xml_component_find_scope(const char * component_name)
@@ -1292,7 +1299,7 @@ static void component_scope_free(lv_xml_component_scope_t * scope)
     lv_free(scope);
 }
 
-static void process_const_element(lv_xml_parser_state_t * state, const char ** attrs)
+static void process_const_element(lv_xml_parser_state_t * state, const char * type, const char ** attrs)
 {
     const char * name = lv_xml_get_value_of(attrs, "name");
     const char * value = lv_xml_get_value_of(attrs, "value");
@@ -1304,6 +1311,11 @@ static void process_const_element(lv_xml_parser_state_t * state, const char ** a
     if(value == NULL) {
         LV_LOG_WARN("'value' is missing from a constant");
         return;
+    }
+
+    if(px_const_transform && lv_streq(type, "px")) {
+        const char * transformed = px_const_transform(name, value);
+        if(transformed) value = transformed;
     }
 
     lv_xml_register_const(&state->scope, name, value);
@@ -2121,7 +2133,7 @@ static void start_metadata_handler(void * user_data, const char * name, const ch
 
         case LV_XML_PARSER_SECTION_CONSTS:
             if(old_section != state->section) return;   /*Ignore the section opening, e.g. <consts>*/
-            process_const_element(state, attrs);
+            process_const_element(state, name, attrs);
             break;
 
         case LV_XML_PARSER_SECTION_GRAD:

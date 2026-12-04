@@ -124,6 +124,24 @@ typedef void (*lv_xml_component_loader_cb_t)(const char * name);
 void lv_xml_set_component_loader(lv_xml_component_loader_cb_t cb);
 
 /**
+ * Rewrites a `<px>` const's value as its component registers. Returns the value
+ * to store, or NULL to store @p value as written. The returned string is copied
+ * before the next call, so a static buffer is enough.
+ * @param name      the const's name
+ * @param value     the value as written in the XML
+ */
+typedef const char * (*lv_xml_px_const_transform_cb_t)(const char * name, const char * value);
+
+/**
+ * Set the transform every `<px>` const in a component's `<consts>` goes through
+ * when the component registers, so a UI scale reaches a component's own sizes
+ * as well as the global ones. Consts registered from C are not touched. NULL
+ * removes it.
+ * @param cb    the transform, or NULL
+ */
+void lv_xml_set_px_const_transform(lv_xml_px_const_transform_cb_t cb);
+
+/**
  * Callback for `lv_xml_component_foreach`, invoked once per registered scope.
  * @param name       the component/scope name (the built-in "globals" scope is included)
  * @param user_data  the opaque pointer passed to `lv_xml_component_foreach`

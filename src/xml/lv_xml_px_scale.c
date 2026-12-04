@@ -51,9 +51,9 @@ static const char * const length_style_props[] = {
 };
 
 /** Element attributes that are lengths without a `style_` prefix: the object's
- *  own position and size. */
+ *  own position and size, and how far past its edges it takes a touch. */
 static const char * const length_obj_attrs[] = {
-    "width", "height", "x", "y",
+    "width", "height", "x", "y", "ext_click_area",
 };
 
 /**********************
@@ -75,6 +75,11 @@ static bool name_in(const char * name, size_t len, const char * const * table, s
 void lv_xml_set_px_scale(lv_xml_px_scale_cb_t cb)
 {
     px_scale_cb = cb;
+}
+
+bool lv_xml_px_scale_active(void)
+{
+    return px_scale_cb != NULL;
 }
 
 bool lv_xml_style_prop_is_length(const char * prop_name)

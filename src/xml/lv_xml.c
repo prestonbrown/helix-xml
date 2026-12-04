@@ -1175,29 +1175,104 @@ static const char * get_param_default(lv_xml_component_scope_t * scope, const ch
     return NULL;
 }
 
-/** `value` for a length attribute, scaled by the app's UI scale when it is a
- *  literal number (lv_xml_px_scale.h); the scaled text is owned by `state`. */
-static const char * scaled_length_value(lv_xml_parser_state_t * state, const char * attr_name,
-                                        const char * value)
+/** A character an XML name (an attribute or an element) can hold here. */
+static bool is_xml_name_char(char c)
 {
-    if(state == NULL || value == NULL || !lv_xml_attr_is_length(attr_name)) return value;
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' ||
+           c == '-';
+}
+
+/** The first `needle` in `haystack`, or NULL. */
+static const char * find_text(const char * haystack, const char * needle)
+{
+    const size_t len = lv_strlen(needle);
+    for(const char * p = haystack; *p; p++) {
+        if(lv_strncmp(p, needle, len) == 0) return p;
+    }
+    return NULL;
+}
+
+/** Deepest chain of components a prop is followed through to find a length. */
+#define PROP_LENGTH_MAX_DEPTH 4
+
+static bool attr_carries_length(const char * elem_name, const char * attr_name, int depth);
+
+/** Whether `scope`'s view writes its prop `prop` into a length: an attribute
+ *  the length table names (`height="$prop"`), or a prop of a nested component
+ *  that carries one in turn (`<inner side="$prop"/>`). */
+static bool prop_is_length(lv_xml_component_scope_t * scope, const char * prop, int depth)
+{
+    if(scope == NULL || scope->view_def == NULL || prop == NULL || depth > PROP_LENGTH_MAX_DEPTH) return false;
+    const size_t prop_len = lv_strlen(prop);
+    const char * def = scope->view_def;
+    for(const char * at = find_text(def, "=\"$"); at; at = find_text(at + 3, "=\"$")) {
+        const char * ref = at + 3;
+        if(lv_strncmp(ref, prop, prop_len) != 0 || ref[prop_len] != '"') continue;
+
+        /*The attribute the reference is written into.*/
+        const char * attr_end = at;
+        const char * attr_start = attr_end;
+        while(attr_start > def && is_xml_name_char(attr_start[-1])) {
+            attr_start--;
+        }
+        char attr[64];
+        size_t attr_len = (size_t)(attr_end - attr_start);
+        if(attr_len == 0 || attr_len >= sizeof(attr)) continue;
+        lv_memcpy(attr, attr_start, attr_len);
+        attr[attr_len] = '\0';
+
+        /*The element it is written on.*/
+        const char * tag = attr_start;
+        while(tag > def && tag[-1] != '<') tag--;
+        if(tag == def) continue;
+        char elem[64];
+        size_t elem_len = 0;
+        while(elem_len + 1 < sizeof(elem) && is_xml_name_char(tag[elem_len])) {
+            elem[elem_len] = tag[elem_len];
+            elem_len++;
+        }
+        elem[elem_len] = '\0';
+
+        if(attr_carries_length(elem, attr, depth + 1)) return true;
+    }
+    return false;
+}
+
+/** Whether `attr_name` on an element `elem_name` holds a pixel length: a
+ *  length in the table, or a component prop its view uses as one. */
+static bool attr_carries_length(const char * elem_name, const char * attr_name, int depth)
+{
+    if(lv_xml_attr_is_length(attr_name)) return true;
+    if(elem_name == NULL || elem_name[0] == '\0' || lv_xml_widget_get_processor(elem_name)) return false;
+    lv_xml_component_scope_t * scope = lv_xml_component_get_scope(elem_name);
+    if(scope == NULL || get_param_type(scope, attr_name) == NULL) return false;
+    return prop_is_length(scope, attr_name, depth);
+}
+
+/** `value`, scaled by the app's UI scale when it is a literal number written
+ *  into a length (lv_xml_px_scale.h); the scaled text is owned by `state`. */
+static const char * scaled_length_value(lv_xml_parser_state_t * state, const char * elem_name,
+                                        const char * attr_name, const char * value)
+{
+    if(state == NULL || value == NULL || !lv_xml_px_scale_active()) return value;
     char buf[16];
     const char * scaled = lv_xml_scale_px_literal(value, buf, sizeof(buf));
-    if(scaled == value) return value;
+    if(scaled == value || !attr_carries_length(elem_name, attr_name, 0)) return value;
     return xml_state_concat2(state, scaled, NULL);
 }
 
-/** Scale every literal length an element wrote on itself. */
-static void scale_literal_lengths(lv_xml_parser_state_t * state, const char ** attrs)
+/** Scale every literal length an element wrote on itself, its own attributes
+ *  and the props of a component it instantiates alike. */
+static void scale_literal_lengths(lv_xml_parser_state_t * state, const char * elem_name, const char ** attrs)
 {
     if(attrs == NULL) return;
     for(uint32_t i = 0; attrs[i]; i += 2) {
-        attrs[i + 1] = scaled_length_value(state, attrs[i], attrs[i + 1]);
+        attrs[i + 1] = scaled_length_value(state, elem_name, attrs[i], attrs[i + 1]);
     }
 }
 
-static void resolve_params(lv_xml_parser_state_t * state, lv_xml_component_scope_t * item_scope,
-                           lv_xml_component_scope_t * parent_scope,
+static void resolve_params(lv_xml_parser_state_t * state, const char * elem_name,
+                           lv_xml_component_scope_t * item_scope, lv_xml_component_scope_t * parent_scope,
                            const char ** item_attrs, const char ** parent_attrs)
 {
     uint32_t i;
@@ -1297,8 +1372,9 @@ static void resolve_params(lv_xml_parser_state_t * state, lv_xml_component_scope
             }
             /*A prop's default is written in the component's <api>, so a literal
              *one is scaled where it lands, as it would be written on the element.
-             *A value the instance passed was scaled where the instance wrote it.*/
-            if(from_default && !pipe) ext_value = scaled_length_value(state, item_attrs[i], ext_value);
+             *A value the instance passed was scaled where the instance wrote it,
+             *since scale_literal_lengths follows a prop to the length it feeds.*/
+            if(from_default && !pipe) ext_value = scaled_length_value(state, elem_name, item_attrs[i], ext_value);
             if(pipe) {
                 /*Reattach the literal `|ref` suffix to the resolved value (empty
                  *if the param was unset with no default).*/
@@ -1662,7 +1738,7 @@ static void apply_pending_inline_text(lv_xml_parser_state_t * state, const char 
 
     /*Resolve $prop/#const exactly like attribute values (whole-value)*/
     const char * synth[5] = {"text", buf, "translation_tag", buf, NULL};
-    resolve_params(state, &state->scope, state->parent_scope, synth, state->parent_attrs);
+    resolve_params(state, NULL, &state->scope, state->parent_scope, synth, state->parent_attrs);
     resolve_consts(NULL, synth, &state->scope);
     if(synth[0][0] == '\0' || synth[2][0] == '\0') { /*unresolved -> dropped pair*/
         lv_free(buf);
@@ -2754,8 +2830,8 @@ static void view_start_element_impl(lv_xml_parser_state_t * state, const char * 
     state->token_count = 0;
     /*Before any `$prop` or `#const` is substituted: only what this element
      *wrote as a literal is scaled here.*/
-    scale_literal_lengths(state, attrs);
-    resolve_params(state, &state->scope, state->parent_scope, attrs, state->parent_attrs);
+    scale_literal_lengths(state, name, attrs);
+    resolve_params(state, name, &state->scope, state->parent_scope, attrs, state->parent_attrs);
 
     resolve_consts(state, attrs, &state->scope);
     lv_xml_strict_set_element(state, state->tag_name, attrs);

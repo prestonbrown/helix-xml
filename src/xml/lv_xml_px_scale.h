@@ -13,8 +13,10 @@
  * factor, an angle, a font or a color is a number too.
  *
  * A value reached through `#const` or `$prop` is not a literal here: consts are
- * the app's to scale, and a prop's value was scaled where it was written. A prop
- * default written as a literal is scaled where it is substituted.
+ * the app's to scale, and a prop's value was scaled where it was written. A
+ * number written into a component's prop scales when the component's view uses
+ * that prop as a length (directly, or through a nested component's prop), and a
+ * prop default written as a literal is scaled where it is substituted.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -46,8 +48,13 @@ typedef int32_t (*lv_xml_px_scale_cb_t)(int32_t authored_px);
 void lv_xml_set_px_scale(lv_xml_px_scale_cb_t cb);
 
 /**
+ * Whether a scale is set (lv_xml_set_px_scale() with a non-NULL callback).
+ */
+bool lv_xml_px_scale_active(void);
+
+/**
  * Whether an element attribute holds a pixel length: `width`, `height`, `x`,
- * `y`, or a `style_<prop>` (with or without a `-selector` suffix) whose
+ * `y`, `ext_click_area`, or a `style_<prop>` (with or without a `-selector` suffix) whose
  * property is a length.
  * @param attr_name     the attribute name as written on the element
  */

@@ -45,7 +45,7 @@ void tearDown(void)
 static void test_lengths_are_named_by_attribute(void)
 {
     static const char * const lengths[] = {
-        "width", "height", "x", "y", "style_width", "style_max_height", "style_pad_all",
+        "width", "height", "x", "y", "ext_click_area", "style_width", "style_max_height", "style_pad_all",
         "style_pad_gap", "style_pad_left-pressed", "style_margin_bottom", "style_radius",
         "style_border_width", "style_outline_pad", "style_shadow_spread", "style_translate_x",
         "style_line_dash_gap", "style_arc_width-indicator", "style_text_line_space",
@@ -109,6 +109,15 @@ static const char * const CHILD_XML =
     "  <view extends=\"lv_obj\" width=\"$side\" height=\"$side\"/>"
     "</component>";
 
+/*Forwards its own prop to px_child's, so a number written on it is a length too.*/
+static const char * const WRAP_XML =
+    "<component>"
+    "  <api><prop name=\"w\" type=\"string\" default=\"10\"/></api>"
+    "  <view extends=\"lv_obj\" width=\"content\" height=\"content\">"
+    "    <px_child name=\"inner\" side=\"$w\"/>"
+    "  </view>"
+    "</component>";
+
 static const char * const PARENT_XML =
     "<component>"
     "  <consts><px name=\"c\" value=\"20\"/></consts>"
@@ -120,6 +129,8 @@ static const char * const PARENT_XML =
     "    </lv_obj>"
     "    <px_child name=\"defaulted\"/>"
     "    <px_child name=\"passed\" side=\"#c\"/>"
+    "    <px_child name=\"written\" side=\"40\"/>"
+    "    <px_wrap name=\"wrapped\" w=\"40\"/>"
     "  </view>"
     "</component>";
 
@@ -128,6 +139,7 @@ static void test_each_literal_scales_once_and_consts_not_at_all(void)
     /*A <style> is built when its component registers, so the scale is set first.*/
     lv_xml_set_px_scale(scale_one_and_a_half);
     ASSERT_XML_REGISTERS("px_child", CHILD_XML);
+    ASSERT_XML_REGISTERS("px_wrap", WRAP_XML);
     ASSERT_XML_REGISTERS("px_parent", PARENT_XML);
     lv_obj_t * root = XML_CREATE(helix_test_env_screen(), "px_parent", NULL);
     lv_xml_set_px_scale(NULL);
@@ -145,6 +157,12 @@ static void test_each_literal_scales_once_and_consts_not_at_all(void)
 
     TEST_ASSERT_EQUAL_INT32(36, lv_obj_get_width(ASSERT_NAMED(root, "defaulted")));
     TEST_ASSERT_EQUAL_INT32(20, lv_obj_get_width(ASSERT_NAMED(root, "passed")));
+    /*A number written into a prop the view uses as a length scales once, on
+     *both axes, and so does one forwarded through another component's prop.*/
+    lv_obj_t * written = ASSERT_NAMED(root, "written");
+    TEST_ASSERT_EQUAL_INT32(60, lv_obj_get_width(written));
+    TEST_ASSERT_EQUAL_INT32(60, lv_obj_get_height(written));
+    TEST_ASSERT_EQUAL_INT32(60, lv_obj_get_height(ASSERT_NAMED(ASSERT_NAMED(root, "wrapped"), "inner")));
 }
 
 int main(void)

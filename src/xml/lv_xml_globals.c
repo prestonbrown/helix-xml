@@ -12,6 +12,7 @@
 
 char * lv_xml_path_prefix = NULL;
 uint32_t     lv_xml_event_store_timeline = 0;
+uint32_t     lv_xml_event_key_nav_start = 0;
 lv_ll_t      lv_xml_loads_ll;
 
 #endif /* LV_USE_XML */

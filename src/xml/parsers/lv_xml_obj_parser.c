@@ -63,6 +63,7 @@ typedef struct {
 /**********************
  *  STATIC PROTOTYPES
  **********************/
+static void key_nav_start_marker_cb(lv_event_t * e);
 static lv_obj_flag_t flag_to_enum(const char * txt);
 static bool apply_styles(lv_xml_parser_state_t * state, lv_obj_t * obj, const char * name, const char * value);
 static void token_style_note(lv_xml_parser_state_t * state, lv_obj_t * obj, const char * prop_name,
@@ -260,6 +261,8 @@ void lv_xml_obj_apply(lv_xml_parser_state_t * state, const char ** attrs)
                 }
             }
         }
+
+        else if(lv_streq("key_nav_start", name)) lv_xml_set_key_nav_start(item, lv_xml_to_bool(value));
 
         else if(lv_streq("bind_checked", name)) {
             lv_subject_t * subject = lv_xml_get_subject(&state->scope, value);
@@ -1472,6 +1475,12 @@ void lv_obj_xml_play_timeline_event_apply(lv_xml_parser_state_t * state, const c
  *   STATIC FUNCTIONS
  **********************/
 
+/*Never runs: its presence on an object is the key_nav_start mark*/
+static void key_nav_start_marker_cb(lv_event_t * e)
+{
+    LV_UNUSED(e);
+}
+
 static lv_obj_flag_t flag_to_enum(const char * txt)
 {
     if(lv_streq("hidden", txt)) return LV_OBJ_FLAG_HIDDEN;
@@ -1804,6 +1813,23 @@ static void authored_style_note(lv_obj_t * obj, lv_style_prop_t prop, lv_style_s
     lv_free(entry->const_name);
     entry->const_name = name_copy;
     entry->last_applied = applied.color;
+}
+
+void lv_xml_set_key_nav_start(lv_obj_t * obj, bool start)
+{
+    if(obj == NULL || lv_xml_is_key_nav_start(obj) == start) return;
+    if(start) lv_obj_add_event_cb(obj, key_nav_start_marker_cb, (lv_event_code_t)lv_xml_event_key_nav_start, NULL);
+    else lv_obj_remove_event_cb(obj, key_nav_start_marker_cb);
+}
+
+bool lv_xml_is_key_nav_start(lv_obj_t * obj)
+{
+    if(obj == NULL) return false;
+    uint32_t n = lv_obj_get_event_count(obj);
+    for(uint32_t i = 0; i < n; i++) {
+        if(lv_event_dsc_get_cb(lv_obj_get_event_dsc(obj, i)) == key_nav_start_marker_cb) return true;
+    }
+    return false;
 }
 
 bool lv_xml_obj_has_authored_style(lv_obj_t * obj, lv_style_prop_t prop, lv_style_selector_t selector)

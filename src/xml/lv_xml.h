@@ -220,6 +220,22 @@ void lv_xml_reapply_token_styles(lv_obj_t * root);
  */
 void lv_xml_reapply_style_tokens(void);
 
+/**
+ * Mark `obj` as where key navigation starts in the layer it belongs to: the
+ * `key_nav_start="true"` attribute. On a container it marks the controls inside it.
+ * The mark is a callback on an event nothing sends, so an object without one
+ * carries nothing extra.
+ * @param obj       the object to mark or unmark
+ * @param start     true to mark, false to remove the mark
+ */
+void lv_xml_set_key_nav_start(lv_obj_t * obj, bool start);
+
+/**
+ * @param obj       an object
+ * @return          true if `obj` itself carries the key_nav_start mark (its parents are not checked)
+ */
+bool lv_xml_is_key_nav_start(lv_obj_t * obj);
+
 lv_result_t lv_xml_register_event_cb(lv_xml_component_scope_t * scope, const char * name, lv_event_cb_t cb);
 
 lv_event_cb_t lv_xml_get_event_cb(lv_xml_component_scope_t * scope, const char * name);

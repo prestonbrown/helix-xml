@@ -19,6 +19,7 @@ extern "C" {
 
 extern char * lv_xml_path_prefix;
 extern uint32_t     lv_xml_event_store_timeline;
+extern uint32_t     lv_xml_event_key_nav_start;
 extern lv_ll_t      lv_xml_loads_ll;
 
 #ifdef __cplusplus

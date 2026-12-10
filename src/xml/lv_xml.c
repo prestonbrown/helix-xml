@@ -141,6 +141,9 @@ void lv_xml_init(void)
     /*It will be sued to store animation time lines in user_data*/
     lv_event_xml_store_timeline = lv_event_register_id();
 
+    /*Filters the key_nav_start marker callback: an id nothing sends, so the marker never runs*/
+    lv_xml_event_key_nav_start = lv_event_register_id();
+
     lv_xml_component_init();
 
     lv_xml_register_font(NULL, "lv_font_default", lv_font_get_default());

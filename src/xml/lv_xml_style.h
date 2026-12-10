@@ -25,10 +25,11 @@ extern "C" {
  *      TYPEDEFS
  **********************/
 
-/** A style color property set from a global `#const`, kept so the style can
- *  follow a const change (lv_xml_reapply_style_tokens). */
+/** A style color or length property set from a global `#const`, kept so the
+ *  style can follow a const change (lv_xml_reapply_style_tokens). */
 typedef struct {
     lv_style_prop_t prop;
+    bool is_color;  /**< read as a color, else as a length */
     char * const_name;
 } lv_xml_style_token_t;
 

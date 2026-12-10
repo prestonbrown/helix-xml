@@ -1137,6 +1137,37 @@ static void test_a_component_style_token_color_follows_a_const_change(void)
     TEST_ASSERT_EQUAL_HEX32(0x00AA11, lv_color_to_int(lv_obj_get_style_bg_color(b, LV_PART_MAIN)));
 }
 
+/** A length set from a global `#const` in a component style follows a const
+ *  change the same way a color does, so a built widget resizes in place. A
+ *  literal length in the same style stays put. */
+static void test_a_component_style_token_length_follows_a_const_change(void)
+{
+    TEST_ASSERT_EQUAL_INT(LV_RESULT_OK, (int)lv_xml_register_const(NULL, "tok_bar", "76"));
+    ASSERT_XML_REGISTERS("tok_sized",
+                         "<component>"
+                         "  <styles>"
+                         "    <style name=\"bar\" width=\"#tok_bar\" height=\"40\" pad_top=\"#tok_bar\"/>"
+                         "  </styles>"
+                         "  <view extends=\"lv_obj\" width=\"400\" height=\"400\">"
+                         "    <lv_obj name=\"a\"><style name=\"bar\"/></lv_obj>"
+                         "  </view>"
+                         "</component>");
+    lv_obj_t * root = XML_CREATE(helix_test_env_screen(), "tok_sized", NULL);
+    helix_test_pump(30);
+    lv_obj_t * a = ASSERT_NAMED(root, "a");
+    lv_obj_update_layout(root);
+    TEST_ASSERT_EQUAL_INT(76, lv_obj_get_width(a));
+    const int32_t literal_h = lv_obj_get_height(a);
+
+    TEST_ASSERT_EQUAL_INT(LV_RESULT_OK, (int)lv_xml_set_const(NULL, "tok_bar", "54"));
+    lv_xml_reapply_style_tokens();
+    lv_obj_update_layout(root);
+
+    TEST_ASSERT_EQUAL_INT(54, lv_obj_get_width(a));
+    TEST_ASSERT_EQUAL_INT(54, lv_obj_get_style_pad_top(a, LV_PART_MAIN));
+    TEST_ASSERT_EQUAL_INT(literal_h, lv_obj_get_height(a));
+}
+
 /** Every report walks the whole display, so a pass reports once however many
  *  styles it changed: a widget using two changed styles hears exactly what it
  *  hears when one of them changes. */
@@ -2354,6 +2385,7 @@ int main(void)
     RUN_TEST(test_a_color_passed_through_a_component_prop_keeps_its_token);
     RUN_TEST(test_a_prop_token_color_in_a_rebuilt_if_body_resolves_fresh_and_stays_a_token);
     RUN_TEST(test_a_component_style_token_color_follows_a_const_change);
+    RUN_TEST(test_a_component_style_token_length_follows_a_const_change);
     RUN_TEST(test_re_registering_a_style_property_as_a_literal_drops_its_token);
     RUN_TEST(test_style_token_reapply_reports_once_however_many_styles_changed);
     RUN_TEST(test_token_color_on_a_component_instance_tag_is_recorded_and_reapplied);

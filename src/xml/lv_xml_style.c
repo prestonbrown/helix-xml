@@ -36,7 +36,8 @@
  **********************/
 
 static lv_anim_path_cb_t transition_easing_to_cb(const char * txt);
-static void style_token_note(lv_xml_style_t * xs, const char * prop_name, const char * const_name);
+static void style_token_note(lv_xml_style_t * xs, const char * prop_name, const char * const_name,
+                             bool is_color);
 static bool transition_time_to_ms(const char * txt, const char * style_name,
                                   const char * attr_name, uint32_t * out_ms);
 static void style_transition_install(lv_xml_style_t * xs, const char * props_str,
@@ -169,8 +170,9 @@ lv_result_t lv_xml_register_style(lv_xml_component_scope_t * scope, const char *
         }
 
         size_t name_len = lv_strlen(name);
-        if(name_len > 5 && lv_memcmp(name + name_len - 5, "color", 5) == 0) {
-            style_token_note(xml_style, name, token_name);
+        const bool is_color = name_len > 5 && lv_memcmp(name + name_len - 5, "color", 5) == 0;
+        if(is_color || lv_xml_style_prop_is_length(name)) {
+            style_token_note(xml_style, name, token_name, is_color);
         }
 
         /*A literal length grows with the app's UI scale; a const is the app's own.*/
@@ -575,9 +577,11 @@ void lv_xml_style_tokens_clear(lv_xml_style_t * xs)
  *   STATIC FUNCTIONS
  **********************/
 
-/** The latest write of a color property decides: a global `#const` replaces
- *  its record, anything else removes it. */
-static void style_token_note(lv_xml_style_t * xs, const char * prop_name, const char * const_name)
+/** The latest write of a color or length property decides: a global `#const`
+ *  replaces its record, anything else removes it. A shorthand (`pad_all`) is
+ *  not one property and is not recorded. */
+static void style_token_note(lv_xml_style_t * xs, const char * prop_name, const char * const_name,
+                             bool is_color)
 {
     lv_style_prop_t prop = lv_xml_style_prop_to_enum(prop_name);
     if(prop == LV_STYLE_PROP_INV) return;
@@ -611,6 +615,7 @@ static void style_token_note(lv_xml_style_t * xs, const char * prop_name, const 
         t->prop = prop;
         t->const_name = NULL;
     }
+    t->is_color = is_color;
     lv_free(t->const_name);
     t->const_name = name_copy;
 }

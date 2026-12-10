@@ -213,9 +213,10 @@ bool lv_xml_obj_has_authored_style(lv_obj_t * obj, lv_style_prop_t prop, lv_styl
 void lv_xml_reapply_token_styles(lv_obj_t * root);
 
 /**
- * Re-resolve every global `#const` color in every registered `<style>` and
- * write the current value into the style. When any style changed, one style
- * change report refreshes every widget. Literal style colors stay as written.
+ * Re-resolve every global `#const` color and length in every registered
+ * `<style>` and write the current value into the style. When any style changed,
+ * one style change report refreshes every widget. Literal values and shorthand
+ * properties (`pad_all`) stay as written.
  * Call it with lv_xml_reapply_token_styles() after changing consts.
  */
 void lv_xml_reapply_style_tokens(void);

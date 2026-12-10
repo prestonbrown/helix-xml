@@ -929,8 +929,8 @@ void lv_xml_reapply_style_tokens(void)
  *   STATIC FUNCTIONS
  **********************/
 
-/** Rewrite every `#const` color of every style in every scope on `list` with
- *  the const's current value. Returns whether any style changed. */
+/** Rewrite every `#const` color and length of every style in every scope on
+ *  `list` with the const's current value. Returns whether any style changed. */
 static bool scope_reapply_style_tokens(lv_ll_t * list)
 {
     bool changed = false;
@@ -941,11 +941,17 @@ static bool scope_reapply_style_tokens(lv_ll_t * list)
             for(uint32_t i = 0; i < style->token_cnt; i++) {
                 const char * value = lv_xml_get_const_silent(NULL, style->tokens[i].const_name);
                 if(value == NULL) continue;
-                lv_style_value_t next = { .color = lv_xml_to_color(value) };
+                const lv_style_prop_t prop = style->tokens[i].prop;
+                /*Only colors and lengths are recorded; a length const is a plain
+                 *pixel count, a percentage or `content`, which lv_xml_to_size reads.*/
+                const bool is_color = style->tokens[i].is_color;
+                lv_style_value_t next;
+                if(is_color) next.color = lv_xml_to_color(value);
+                else next.num = lv_xml_to_size(value);
                 lv_style_value_t cur;
-                if(lv_style_get_prop(&style->style, style->tokens[i].prop, &cur) == LV_STYLE_RES_FOUND &&
-                   lv_color_eq(cur.color, next.color)) continue;
-                lv_style_set_prop(&style->style, style->tokens[i].prop, next);
+                if(lv_style_get_prop(&style->style, prop, &cur) == LV_STYLE_RES_FOUND &&
+                   (is_color ? lv_color_eq(cur.color, next.color) : cur.num == next.num)) continue;
+                lv_style_set_prop(&style->style, prop, next);
                 changed = true;
             }
         }

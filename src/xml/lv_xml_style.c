@@ -36,7 +36,8 @@
  **********************/
 
 static lv_anim_path_cb_t transition_easing_to_cb(const char * txt);
-static void style_token_note(lv_xml_style_t * xs, const char * prop_name, const char * const_name);
+static void style_token_note(lv_xml_style_t * xs, const char * prop_name, const char * const_name,
+                             bool is_color);
 static bool transition_time_to_ms(const char * txt, const char * style_name,
                                   const char * attr_name, uint32_t * out_ms);
 static void style_transition_install(lv_xml_style_t * xs, const char * props_str,
@@ -59,10 +60,24 @@ static bool transition_parse_shorthand(const char * value, char * buf, size_t bu
   if(lv_streq(name, "height")) lv_style_set_height(style, lv_xml_to_size(value));
  */
 #define SET_STYLE_IF(prop, value) if(lv_streq(name, #prop)) lv_style_set_##prop(style, value)
+#define SET_LENGTH_IF(prop) \
+    if(lv_streq(name, #prop)) lv_style_set_##prop(style, lv_xml_style_length_parser(#prop)(value))
 
 /**********************
  *   GLOBAL FUNCTIONS
  **********************/
+
+lv_xml_length_parser_t lv_xml_style_length_parser(const char * prop_name)
+{
+    static const char * const size_props[] = {
+        "width", "min_width", "max_width", "height", "min_height", "max_height", "length",
+        "radius", "translate_x", "translate_y", "transform_pivot_x", "transform_pivot_y",
+    };
+    for(size_t i = 0; i < sizeof(size_props) / sizeof(size_props[0]); i++) {
+        if(lv_streq(prop_name, size_props[i])) return lv_xml_to_size;
+    }
+    return lv_xml_atoi;
+}
 
 lv_result_t lv_xml_register_style(lv_xml_component_scope_t * scope, const char ** attrs)
 {
@@ -169,8 +184,9 @@ lv_result_t lv_xml_register_style(lv_xml_component_scope_t * scope, const char *
         }
 
         size_t name_len = lv_strlen(name);
-        if(name_len > 5 && lv_memcmp(name + name_len - 5, "color", 5) == 0) {
-            style_token_note(xml_style, name, token_name);
+        const bool is_color = name_len > 5 && lv_memcmp(name + name_len - 5, "color", 5) == 0;
+        if(is_color || lv_xml_style_prop_is_length(name)) {
+            style_token_note(xml_style, name, token_name, is_color);
         }
 
         /*A literal length grows with the app's UI scale; a const is the app's own.*/
@@ -215,36 +231,36 @@ lv_result_t lv_xml_register_style(lv_xml_component_scope_t * scope, const char *
                 lv_style_remove_prop(style, LV_STYLE_MARGIN_BOTTOM);
             }
         }
-        else SET_STYLE_IF(width, lv_xml_to_size(value));
-        else SET_STYLE_IF(min_width, lv_xml_to_size(value));
-        else SET_STYLE_IF(max_width, lv_xml_to_size(value));
-        else SET_STYLE_IF(height, lv_xml_to_size(value));
-        else SET_STYLE_IF(min_height, lv_xml_to_size(value));
-        else SET_STYLE_IF(max_height, lv_xml_to_size(value));
-        else SET_STYLE_IF(length, lv_xml_to_size(value));
-        else SET_STYLE_IF(radius, lv_xml_to_size(value));
-        else SET_STYLE_IF(radial_offset, lv_xml_atoi(value));
+        else SET_LENGTH_IF(width);
+        else SET_LENGTH_IF(min_width);
+        else SET_LENGTH_IF(max_width);
+        else SET_LENGTH_IF(height);
+        else SET_LENGTH_IF(min_height);
+        else SET_LENGTH_IF(max_height);
+        else SET_LENGTH_IF(length);
+        else SET_LENGTH_IF(radius);
+        else SET_LENGTH_IF(radial_offset);
         else SET_STYLE_IF(align, lv_xml_align_to_enum(value));
 
-        else SET_STYLE_IF(pad_left, lv_xml_atoi(value));
-        else SET_STYLE_IF(pad_right, lv_xml_atoi(value));
-        else SET_STYLE_IF(pad_top, lv_xml_atoi(value));
-        else SET_STYLE_IF(pad_bottom, lv_xml_atoi(value));
-        else SET_STYLE_IF(pad_hor, lv_xml_atoi(value));
-        else SET_STYLE_IF(pad_ver, lv_xml_atoi(value));
-        else SET_STYLE_IF(pad_all, lv_xml_atoi(value));
-        else SET_STYLE_IF(pad_row, lv_xml_atoi(value));
-        else SET_STYLE_IF(pad_column, lv_xml_atoi(value));
-        else SET_STYLE_IF(pad_gap, lv_xml_atoi(value));
-        else SET_STYLE_IF(pad_radial, lv_xml_atoi(value));
+        else SET_LENGTH_IF(pad_left);
+        else SET_LENGTH_IF(pad_right);
+        else SET_LENGTH_IF(pad_top);
+        else SET_LENGTH_IF(pad_bottom);
+        else SET_LENGTH_IF(pad_hor);
+        else SET_LENGTH_IF(pad_ver);
+        else SET_LENGTH_IF(pad_all);
+        else SET_LENGTH_IF(pad_row);
+        else SET_LENGTH_IF(pad_column);
+        else SET_LENGTH_IF(pad_gap);
+        else SET_LENGTH_IF(pad_radial);
 
-        else SET_STYLE_IF(margin_left, lv_xml_atoi(value));
-        else SET_STYLE_IF(margin_right, lv_xml_atoi(value));
-        else SET_STYLE_IF(margin_top, lv_xml_atoi(value));
-        else SET_STYLE_IF(margin_bottom, lv_xml_atoi(value));
-        else SET_STYLE_IF(margin_hor, lv_xml_atoi(value));
-        else SET_STYLE_IF(margin_ver, lv_xml_atoi(value));
-        else SET_STYLE_IF(margin_all, lv_xml_atoi(value));
+        else SET_LENGTH_IF(margin_left);
+        else SET_LENGTH_IF(margin_right);
+        else SET_LENGTH_IF(margin_top);
+        else SET_LENGTH_IF(margin_bottom);
+        else SET_LENGTH_IF(margin_hor);
+        else SET_LENGTH_IF(margin_ver);
+        else SET_LENGTH_IF(margin_all);
 
         else SET_STYLE_IF(base_dir, lv_xml_base_dir_to_enum(value));
         else SET_STYLE_IF(clip_corner, lv_xml_to_bool(value));
@@ -265,29 +281,29 @@ lv_result_t lv_xml_register_style(lv_xml_component_scope_t * scope, const char *
         else SET_STYLE_IF(bg_image_recolor_opa, lv_xml_to_opa(value));
 
         else SET_STYLE_IF(border_color, lv_xml_to_color(value));
-        else SET_STYLE_IF(border_width, lv_xml_atoi(value));
+        else SET_LENGTH_IF(border_width);
         else SET_STYLE_IF(border_opa, lv_xml_to_opa(value));
         else SET_STYLE_IF(border_side, lv_xml_border_side_to_enum(value));
         else SET_STYLE_IF(border_post, lv_xml_to_bool(value));
 
         else SET_STYLE_IF(outline_color, lv_xml_to_color(value));
-        else SET_STYLE_IF(outline_width, lv_xml_atoi(value));
+        else SET_LENGTH_IF(outline_width);
         else SET_STYLE_IF(outline_opa, lv_xml_to_opa(value));
-        else SET_STYLE_IF(outline_pad, lv_xml_atoi(value));
+        else SET_LENGTH_IF(outline_pad);
 
-        else SET_STYLE_IF(shadow_width, lv_xml_atoi(value));
+        else SET_LENGTH_IF(shadow_width);
         else SET_STYLE_IF(shadow_color, lv_xml_to_color(value));
-        else SET_STYLE_IF(shadow_offset_x, lv_xml_atoi(value));
-        else SET_STYLE_IF(shadow_offset_y, lv_xml_atoi(value));
-        else SET_STYLE_IF(shadow_spread, lv_xml_atoi(value));
+        else SET_LENGTH_IF(shadow_offset_x);
+        else SET_LENGTH_IF(shadow_offset_y);
+        else SET_LENGTH_IF(shadow_spread);
         else SET_STYLE_IF(shadow_opa, lv_xml_to_opa(value));
 
         else SET_STYLE_IF(text_color, lv_xml_to_color(value));
         else SET_STYLE_IF(text_font, lv_xml_get_font(scope, value));
         else SET_STYLE_IF(text_opa, lv_xml_to_opa(value));
         else SET_STYLE_IF(text_align, lv_xml_text_align_to_enum(value));
-        else SET_STYLE_IF(text_letter_space, lv_xml_atoi(value));
-        else SET_STYLE_IF(text_line_space, lv_xml_atoi(value));
+        else SET_LENGTH_IF(text_letter_space);
+        else SET_LENGTH_IF(text_line_space);
         else SET_STYLE_IF(text_decor, lv_xml_text_decor_to_enum(value));
         else SET_STYLE_IF(text_leading_trim, lv_xml_text_leading_trim_to_enum(value));
 
@@ -297,14 +313,14 @@ lv_result_t lv_xml_register_style(lv_xml_component_scope_t * scope, const char *
 
         else SET_STYLE_IF(line_color, lv_xml_to_color(value));
         else SET_STYLE_IF(line_opa, lv_xml_to_opa(value));
-        else SET_STYLE_IF(line_width, lv_xml_atoi(value));
-        else SET_STYLE_IF(line_dash_width, lv_xml_atoi(value));
-        else SET_STYLE_IF(line_dash_gap, lv_xml_atoi(value));
+        else SET_LENGTH_IF(line_width);
+        else SET_LENGTH_IF(line_dash_width);
+        else SET_LENGTH_IF(line_dash_gap);
         else SET_STYLE_IF(line_rounded, lv_xml_to_bool(value));
 
         else SET_STYLE_IF(arc_color, lv_xml_to_color(value));
         else SET_STYLE_IF(arc_opa, lv_xml_to_opa(value));
-        else SET_STYLE_IF(arc_width, lv_xml_atoi(value));
+        else SET_LENGTH_IF(arc_width);
         else SET_STYLE_IF(arc_rounded, lv_xml_to_bool(value));
         else SET_STYLE_IF(arc_image_src, lv_xml_get_image(scope, value));
 
@@ -313,16 +329,16 @@ lv_result_t lv_xml_register_style(lv_xml_component_scope_t * scope, const char *
         else SET_STYLE_IF(color_filter_opa, lv_xml_to_opa(value));
         else SET_STYLE_IF(anim_duration, lv_xml_atoi(value));
         else SET_STYLE_IF(blend_mode, lv_xml_blend_mode_to_enum(value));
-        else SET_STYLE_IF(transform_width, lv_xml_atoi(value));
-        else SET_STYLE_IF(transform_height, lv_xml_atoi(value));
-        else SET_STYLE_IF(translate_x, lv_xml_to_size(value));
-        else SET_STYLE_IF(translate_y, lv_xml_to_size(value));
-        else SET_STYLE_IF(translate_radial, lv_xml_atoi(value));
+        else SET_LENGTH_IF(transform_width);
+        else SET_LENGTH_IF(transform_height);
+        else SET_LENGTH_IF(translate_x);
+        else SET_LENGTH_IF(translate_y);
+        else SET_LENGTH_IF(translate_radial);
         else SET_STYLE_IF(transform_scale_x, lv_xml_atoi(value));
         else SET_STYLE_IF(transform_scale_y, lv_xml_atoi(value));
         else SET_STYLE_IF(transform_rotation, lv_xml_atoi(value));
-        else SET_STYLE_IF(transform_pivot_x, lv_xml_to_size(value));
-        else SET_STYLE_IF(transform_pivot_y, lv_xml_to_size(value));
+        else SET_LENGTH_IF(transform_pivot_x);
+        else SET_LENGTH_IF(transform_pivot_y);
         else SET_STYLE_IF(transform_skew_x, lv_xml_atoi(value));
         else SET_STYLE_IF(transform_skew_y, lv_xml_atoi(value));
         else SET_STYLE_IF(bitmap_mask_src, lv_xml_get_image(scope, value));
@@ -330,7 +346,7 @@ lv_result_t lv_xml_register_style(lv_xml_component_scope_t * scope, const char *
         else SET_STYLE_IF(recolor, lv_xml_to_color(value));
         else SET_STYLE_IF(recolor_opa, lv_xml_to_opa(value));
 
-        else SET_STYLE_IF(blur_radius, lv_xml_atoi(value));
+        else SET_LENGTH_IF(blur_radius);
         else SET_STYLE_IF(blur_backdrop, lv_xml_to_bool(value));
         else SET_STYLE_IF(blur_quality, lv_xml_blur_quality_to_enum(value));
 
@@ -575,9 +591,11 @@ void lv_xml_style_tokens_clear(lv_xml_style_t * xs)
  *   STATIC FUNCTIONS
  **********************/
 
-/** The latest write of a color property decides: a global `#const` replaces
- *  its record, anything else removes it. */
-static void style_token_note(lv_xml_style_t * xs, const char * prop_name, const char * const_name)
+/** The latest write of a color or length property decides: a global `#const`
+ *  replaces its record, anything else removes it. A shorthand (`pad_all`) is
+ *  not one property and is not recorded. */
+static void style_token_note(lv_xml_style_t * xs, const char * prop_name, const char * const_name,
+                             bool is_color)
 {
     lv_style_prop_t prop = lv_xml_style_prop_to_enum(prop_name);
     if(prop == LV_STYLE_PROP_INV) return;
@@ -611,6 +629,7 @@ static void style_token_note(lv_xml_style_t * xs, const char * prop_name, const 
         t->prop = prop;
         t->const_name = NULL;
     }
+    t->parse_length = is_color ? NULL : lv_xml_style_length_parser(prop_name);
     lv_free(t->const_name);
     t->const_name = name_copy;
 }

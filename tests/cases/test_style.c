@@ -1168,6 +1168,33 @@ static void test_a_component_style_token_length_follows_a_const_change(void)
     TEST_ASSERT_EQUAL_INT(literal_h, lv_obj_get_height(a));
 }
 
+/** A re-read const reads as its registration read it: a percentage on a padding
+ *  is the integer lv_xml_atoi takes, on a width it is LV_PCT. */
+static void test_a_reapplied_length_const_reads_with_its_registration_parser(void)
+{
+    TEST_ASSERT_EQUAL_INT(LV_RESULT_OK, (int)lv_xml_register_const(NULL, "tok_pct", "5%"));
+    ASSERT_XML_REGISTERS("tok_pct_user",
+                         "<component>"
+                         "  <styles>"
+                         "    <style name=\"s\" pad_top=\"#tok_pct\" width=\"#tok_pct\"/>"
+                         "  </styles>"
+                         "  <view extends=\"lv_obj\" width=\"400\" height=\"400\">"
+                         "    <lv_obj name=\"a\"><style name=\"s\"/></lv_obj>"
+                         "  </view>"
+                         "</component>");
+    lv_obj_t * root = XML_CREATE(helix_test_env_screen(), "tok_pct_user", NULL);
+    helix_test_pump(30);
+    lv_obj_t * a = ASSERT_NAMED(root, "a");
+    TEST_ASSERT_EQUAL_INT(5, lv_obj_get_style_pad_top(a, LV_PART_MAIN));
+    TEST_ASSERT_EQUAL_INT(LV_PCT(5), lv_obj_get_style_width(a, LV_PART_MAIN));
+
+    TEST_ASSERT_EQUAL_INT(LV_RESULT_OK, (int)lv_xml_set_const(NULL, "tok_pct", "8%"));
+    lv_xml_reapply_style_tokens();
+
+    TEST_ASSERT_EQUAL_INT(8, lv_obj_get_style_pad_top(a, LV_PART_MAIN));
+    TEST_ASSERT_EQUAL_INT(LV_PCT(8), lv_obj_get_style_width(a, LV_PART_MAIN));
+}
+
 /** Every report walks the whole display, so a pass reports once however many
  *  styles it changed: a widget using two changed styles hears exactly what it
  *  hears when one of them changes. */
@@ -2386,6 +2413,7 @@ int main(void)
     RUN_TEST(test_a_prop_token_color_in_a_rebuilt_if_body_resolves_fresh_and_stays_a_token);
     RUN_TEST(test_a_component_style_token_color_follows_a_const_change);
     RUN_TEST(test_a_component_style_token_length_follows_a_const_change);
+    RUN_TEST(test_a_reapplied_length_const_reads_with_its_registration_parser);
     RUN_TEST(test_re_registering_a_style_property_as_a_literal_drops_its_token);
     RUN_TEST(test_style_token_reapply_reports_once_however_many_styles_changed);
     RUN_TEST(test_token_color_on_a_component_instance_tag_is_recorded_and_reapplied);

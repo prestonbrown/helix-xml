@@ -25,11 +25,14 @@ extern "C" {
  *      TYPEDEFS
  **********************/
 
+/** Reads a length style property's text into the style's value. */
+typedef int32_t (*lv_xml_length_parser_t)(const char * txt);
+
 /** A style color or length property set from a global `#const`, kept so the
  *  style can follow a const change (lv_xml_reapply_style_tokens). */
 typedef struct {
     lv_style_prop_t prop;
-    bool is_color;  /**< read as a color, else as a length */
+    lv_xml_length_parser_t parse_length; /**< the length's parser; NULL for a color */
     char * const_name;
 } lv_xml_style_token_t;
 
@@ -72,6 +75,14 @@ const char * lv_xml_style_string_process(char * txt, lv_style_selector_t * selec
  * @param xs    the style; NULL does nothing
  */
 void lv_xml_style_tokens_clear(lv_xml_style_t * xs);
+
+/**
+ * The parser a length style property's text is read with, at registration and
+ * when lv_xml_reapply_style_tokens() re-reads a const: lv_xml_to_size for the
+ * sizes that take `content` or `N%`, lv_xml_atoi for every other length.
+ * @param prop_name a style property name, e.g. "width" or "pad_top"
+ */
+lv_xml_length_parser_t lv_xml_style_length_parser(const char * prop_name);
 
 /**
  * Find a style by name which was added by `lv_xml_register_style`

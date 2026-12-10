@@ -942,15 +942,15 @@ static bool scope_reapply_style_tokens(lv_ll_t * list)
                 const char * value = lv_xml_get_const_silent(NULL, style->tokens[i].const_name);
                 if(value == NULL) continue;
                 const lv_style_prop_t prop = style->tokens[i].prop;
-                /*Only colors and lengths are recorded; a length const is a plain
-                 *pixel count, a percentage or `content`, which lv_xml_to_size reads.*/
-                const bool is_color = style->tokens[i].is_color;
+                /*Only colors and lengths are recorded; a length is re-read with
+                 *the parser its registration used.*/
+                const lv_xml_length_parser_t parse = style->tokens[i].parse_length;
                 lv_style_value_t next;
-                if(is_color) next.color = lv_xml_to_color(value);
-                else next.num = lv_xml_to_size(value);
+                if(parse == NULL) next.color = lv_xml_to_color(value);
+                else next.num = parse(value);
                 lv_style_value_t cur;
                 if(lv_style_get_prop(&style->style, prop, &cur) == LV_STYLE_RES_FOUND &&
-                   (is_color ? lv_color_eq(cur.color, next.color) : cur.num == next.num)) continue;
+                   (parse == NULL ? lv_color_eq(cur.color, next.color) : cur.num == next.num)) continue;
                 lv_style_set_prop(&style->style, prop, next);
                 changed = true;
             }

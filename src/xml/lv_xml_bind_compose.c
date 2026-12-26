@@ -109,6 +109,11 @@ void lv_xml_bind_target_set(lv_xml_bind_target_t * t, bool held)
     write_bits(g->obj, (lv_xml_bind_kind_t)g->kind, g->bits, g->held != 0);
 }
 
+bool lv_xml_bind_target_is_held(const lv_xml_bind_target_t * t)
+{
+    return t != NULL && t->reason != NULL && (t->reason->group->held & t->reason->mask) != 0;
+}
+
 /**********************
  *   STATIC FUNCTIONS
  **********************/

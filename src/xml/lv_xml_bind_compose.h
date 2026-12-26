@@ -81,6 +81,9 @@ void lv_xml_bind_target_init(lv_xml_bind_target_t * t, lv_obj_t * obj, lv_xml_bi
 /** Record whether this binding holds its bits, and re-apply the composed result. */
 void lv_xml_bind_target_set(lv_xml_bind_target_t * t, bool held);
 
+/** Whether this binding is one of those holding its bits now. False for a share never claimed. */
+bool lv_xml_bind_target_is_held(const lv_xml_bind_target_t * t);
+
 #ifdef __cplusplus
 }
 #endif

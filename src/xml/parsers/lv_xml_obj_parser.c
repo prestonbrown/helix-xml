@@ -851,6 +851,7 @@ void lv_obj_xml_bind_style_prop_apply(lv_xml_parser_state_t * state, const char 
  * and `le` are the other three inverted, so three operators cover all six. */
 typedef struct {
     lv_xml_bind_target_t target;
+    const lv_subject_t * subject; /*Its address only: the subject can die before the widget*/
     int32_t ref_value;
     uint8_t cmp;
     bool inv;
@@ -917,6 +918,7 @@ static void bind_bitfield_cmp(lv_obj_t * obj, lv_subject_t * subject, lv_xml_bin
     LV_ASSERT_MALLOC(c);
     if(c == NULL) return;
 
+    c->subject = subject;
     c->ref_value = ref_value;
     c->cmp = (uint8_t)cmp;
     c->inv = inv;
@@ -1135,6 +1137,7 @@ void lv_obj_xml_bind_state_apply(lv_xml_parser_state_t * state, const char ** at
 
 typedef struct {
     lv_xml_bind_target_t target;
+    const lv_xml_expr_t * expr; /*Freed with the widget, by lv_xml_expr_bind()'s delete hook*/
     bool invert;
 } cond_state_ctx_t;
 
@@ -1206,7 +1209,37 @@ void lv_obj_xml_bind_state_if_apply(lv_xml_parser_state_t * state, const char **
     lv_xml_bind_target_init(&c->target, item, LV_XML_BIND_STATE, st);
     lv_obj_add_event_cb(item, free_cond_state_ctx_cb, LV_EVENT_DELETE, c);
 
-    lv_xml_expr_bind(expr, item, cond_state_cb, c);
+    /* A failed bind frees the expression, so the context names it only on success. */
+    c->expr = NULL;
+    if(lv_xml_expr_bind(expr, item, cond_state_cb, c) != NULL) c->expr = expr;
+}
+
+void lv_xml_obj_foreach_state_holder(lv_obj_t * obj, lv_state_t state, lv_xml_state_holder_cb_t cb,
+                                     void * user_data)
+{
+    if(obj == NULL || cb == NULL) return;
+
+    /* The delete hook that frees a binding's context is also where the object
+     * keeps it, so the hooks are the list of bindings. */
+    uint32_t count = lv_obj_get_event_count(obj);
+    for(uint32_t i = 0; i < count; i++) {
+        lv_event_dsc_t * dsc = lv_obj_get_event_dsc(obj, i);
+        lv_event_cb_t hook = lv_event_dsc_get_cb(dsc);
+
+        if(hook == free_bitfield_bind_ctx_cb) {
+            const bitfield_bind_ctx_t * c = (const bitfield_bind_ctx_t *)lv_event_dsc_get_user_data(dsc);
+            if(c->target.kind == LV_XML_BIND_STATE && (c->target.bits & state) &&
+               lv_xml_bind_target_is_held(&c->target)) {
+                cb(c->subject, user_data);
+            }
+        }
+        else if(hook == free_cond_state_ctx_cb) {
+            const cond_state_ctx_t * c = (const cond_state_ctx_t *)lv_event_dsc_get_user_data(dsc);
+            if(c->expr == NULL || !(c->target.bits & state) || !lv_xml_bind_target_is_held(&c->target)) continue;
+            size_t n = lv_xml_expr_subject_count(c->expr);
+            for(size_t s = 0; s < n; s++) cb(lv_xml_expr_subject_at(c->expr, s), user_data);
+        }
+    }
 }
 
 typedef struct {

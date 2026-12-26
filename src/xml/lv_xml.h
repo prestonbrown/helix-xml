@@ -165,6 +165,25 @@ lv_subject_t * lv_xml_get_subject(lv_xml_component_scope_t * scope, const char *
  */
 lv_subject_t * lv_xml_find_subject(lv_xml_component_scope_t * scope, const char * name);
 
+/** Receives one subject from lv_xml_obj_foreach_state_holder(). */
+typedef void (*lv_xml_state_holder_cb_t)(const lv_subject_t * subject, void * user_data);
+
+/**
+ * Visit the subjects of every `bind_state_if*` binding (and `moves_machine`) that
+ * is holding `state` on `obj` now. A `cond` binding reports every subject its
+ * expression names, whichever of them made it true.
+ *
+ * A subject may already be gone when its widget outlived it: compare the address
+ * with a live subject's, never read through it.
+ *
+ * @param obj       the widget to ask; its own bindings only, not its parents'
+ * @param state     the state, e.g. `LV_STATE_DISABLED`
+ * @param cb        called once per subject; must not delete `obj`
+ * @param user_data passed to `cb`
+ */
+void lv_xml_obj_foreach_state_holder(lv_obj_t * obj, lv_state_t state, lv_xml_state_holder_cb_t cb,
+                                     void * user_data);
+
 lv_result_t lv_xml_register_const(lv_xml_component_scope_t * scope, const char * name, const char * value);
 
 /**

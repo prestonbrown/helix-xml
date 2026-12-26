@@ -357,6 +357,70 @@ static void test_a_rebuilt_instance_composes_from_a_clean_slate(void)
     ASSERT_NO_STATE(box, LV_STATE_DISABLED);
 }
 
+/*===========================================================================
+ * Asking a widget what holds its state
+ *==========================================================================*/
+
+typedef struct {
+    const lv_subject_t * seen[4];
+    int count;
+} holders_t;
+
+static void note_holder(const lv_subject_t * subject, void * user_data)
+{
+    holders_t * h = (holders_t *)user_data;
+    TEST_ASSERT_LESS_THAN_INT_MESSAGE(4, h->count, "more holders than the markup names");
+    h->seen[h->count++] = subject;
+}
+
+static holders_t holders_of(lv_obj_t * box, lv_state_t state)
+{
+    holders_t h = {{NULL}, 0};
+    lv_xml_obj_foreach_state_holder(box, state, note_holder, &h);
+    return h;
+}
+
+/** Only bindings holding the asked state report, and a cond reports all it names. */
+static void test_state_holders_are_the_subjects_of_the_bindings_that_hold(void)
+{
+    ASSERT_XML_REGISTERS("bc_holders",
+                         "<component>"
+                         "  <subjects>"
+                         "    <subject name=\"job\" type=\"int\" value=\"0\"/>"
+                         "    <subject name=\"x\" type=\"int\" value=\"1\"/>"
+                         "    <subject name=\"y\" type=\"int\" value=\"1\"/>"
+                         "  </subjects>"
+                         "  <view extends=\"lv_obj\" name=\"root\">"
+                         "    <lv_obj name=\"box\">"
+                         "      <bind_state_if_eq subject=\"job\" state=\"disabled\" ref_value=\"1\"/>"
+                         "      <bind_state_if_eq subject=\"job\" state=\"checked\" ref_value=\"0\"/>"
+                         "      <bind_flag_if_eq subject=\"y\" flag=\"hidden\" ref_value=\"0\"/>"
+                         "      <bind_state_if cond=\"x eq 0 or y eq 0\" state=\"disabled\"/>"
+                         "    </lv_obj>"
+                         "  </view>"
+                         "</component>");
+    lv_obj_t * root = XML_CREATE(helix_test_env_screen(), "bc_holders", NULL);
+    helix_test_pump(30);
+    lv_obj_t * box = ASSERT_NAMED(root, "box");
+    lv_subject_t * job = scope_subject("bc_holders", "job");
+    lv_subject_t * x = scope_subject("bc_holders", "x");
+    lv_subject_t * y = scope_subject("bc_holders", "y");
+
+    TEST_ASSERT_EQUAL_INT(0, holders_of(box, LV_STATE_DISABLED).count);
+    TEST_ASSERT_EQUAL_INT(1, holders_of(box, LV_STATE_CHECKED).count);
+
+    set_and_settle(job, 1);
+    holders_t h = holders_of(box, LV_STATE_DISABLED);
+    TEST_ASSERT_EQUAL_INT(1, h.count);
+    TEST_ASSERT_EQUAL_PTR(job, h.seen[0]);
+
+    set_and_settle(job, 0);
+    set_and_settle(y, 0);
+    h = holders_of(box, LV_STATE_DISABLED);
+    TEST_ASSERT_EQUAL_INT(2, h.count);
+    TEST_ASSERT_TRUE((h.seen[0] == x && h.seen[1] == y) || (h.seen[0] == y && h.seen[1] == x));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -369,6 +433,8 @@ int main(void)
     RUN_TEST(test_bindings_on_different_widgets_stay_independent);
 
     RUN_TEST(test_a_rebuilt_instance_composes_from_a_clean_slate);
+
+    RUN_TEST(test_state_holders_are_the_subjects_of_the_bindings_that_hold);
 
     return UNITY_END();
 }

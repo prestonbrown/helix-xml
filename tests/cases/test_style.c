@@ -1507,6 +1507,30 @@ static void test_gradient_end_opacities_reach_the_widget_from_a_style_and_from_a
  * Failure paths
  *==========================================================================*/
 
+/* A style owns its grid lists; the leak checker of the sanitize job reds this
+ * case when the replaced list or the unregistered component's lists stay behind. */
+static void test_grid_lists_are_freed_when_replaced_and_with_their_component(void)
+{
+    ASSERT_XML_REGISTERS("grid_owner",
+                         "<component>"
+                         "  <styles>"
+                         "    <style name=\"g\" grid_column_dsc_array=\"fr(3) fr(2)\" grid_row_dsc_array=\"10 20\"/>"
+                         "    <style name=\"g\" grid_column_dsc_array=\"fr(1) 40 fr(1)\"/>"
+                         "  </styles>"
+                         "  <view extends=\"lv_obj\"/>"
+                         "</component>");
+
+    lv_xml_style_t * g = lv_xml_get_style_by_name(lv_xml_component_get_scope("grid_owner"), "g");
+    TEST_ASSERT_NOT_NULL(g);
+    const int32_t * cols = style_prop_ptr(g, LV_STYLE_GRID_COLUMN_DSC_ARRAY);
+    const int32_t * rows = style_prop_ptr(g, LV_STYLE_GRID_ROW_DSC_ARRAY);
+    TEST_ASSERT_EQUAL_INT32(40, cols[1]);
+    TEST_ASSERT_EQUAL_INT32(LV_GRID_TEMPLATE_LAST, cols[3]);
+    TEST_ASSERT_EQUAL_INT32(20, rows[1]);
+
+    lv_xml_component_unregister("grid_owner");
+}
+
 /**
  * A `<style>` naming something that was never registered must warn and leave
  * the widget alone. Silently building a bare widget is how a typo'd style name
@@ -2429,6 +2453,7 @@ int main(void)
     RUN_TEST(test_gradient_reference_reaches_the_widget_from_a_style_and_from_an_attribute);
     RUN_TEST(test_gradient_end_opacities_reach_the_widget_from_a_style_and_from_an_attribute);
 
+    RUN_TEST(test_grid_lists_are_freed_when_replaced_and_with_their_component);
     RUN_TEST(test_style_reference_to_an_unregistered_name_warns_and_leaves_the_widget_bare);
     RUN_TEST(test_registering_the_same_style_name_twice_extends_the_first);
     RUN_TEST(test_style_without_a_name_is_rejected_with_a_warning);

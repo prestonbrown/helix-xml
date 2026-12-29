@@ -36,6 +36,7 @@
  **********************/
 
 static lv_anim_path_cb_t transition_easing_to_cb(const char * txt);
+static void style_grid_dsc_free(lv_style_t * style, lv_style_prop_t prop);
 static void style_token_note(lv_xml_style_t * xs, const char * prop_name, const char * const_name,
                              bool is_color);
 static bool transition_time_to_ms(const char * txt, const char * style_name,
@@ -375,8 +376,8 @@ lv_result_t lv_xml_register_style(lv_xml_component_scope_t * scope, const char *
                 if(value[c] == ' ') item_cnt++;
             }
 
-            /*This not freed automatically as the styles doesn't have any mechanisms to detect
-             * removal of properties. It's assumed that the styles are created once and never freed. */
+            /*Owned by the style, which holds only the pointer: a second list for the same
+             *property frees the first, and freeing the style's scope frees the last.*/
             int32_t * dsc_array = lv_malloc((item_cnt + 2) * sizeof(int32_t)); /*+2 for LV_GRID_TEMPLATE_LAST*/
 
             char * value_buf = (char *)value;
@@ -395,7 +396,9 @@ lv_result_t lv_xml_register_style(lv_xml_component_scope_t * scope, const char *
             }
             dsc_array[item_cnt] = LV_GRID_TEMPLATE_LAST;
 
-            if(lv_streq(name, "grid_column_dsc_array")) {
+            const bool is_column = lv_streq(name, "grid_column_dsc_array");
+            style_grid_dsc_free(style, is_column ? LV_STYLE_GRID_COLUMN_DSC_ARRAY : LV_STYLE_GRID_ROW_DSC_ARRAY);
+            if(is_column) {
                 lv_style_set_grid_column_dsc_array(style, dsc_array);
             }
             else {
@@ -578,6 +581,13 @@ void lv_xml_style_transition_clear(lv_xml_style_t * xs)
     xs->trans_authored_time = 0;
 }
 
+void lv_xml_style_grid_dsc_clear(lv_xml_style_t * xs)
+{
+    if(xs == NULL) return;
+    style_grid_dsc_free(&xs->style, LV_STYLE_GRID_COLUMN_DSC_ARRAY);
+    style_grid_dsc_free(&xs->style, LV_STYLE_GRID_ROW_DSC_ARRAY);
+}
+
 void lv_xml_style_tokens_clear(lv_xml_style_t * xs)
 {
     if(xs == NULL) return;
@@ -590,6 +600,15 @@ void lv_xml_style_tokens_clear(lv_xml_style_t * xs)
 /**********************
  *   STATIC FUNCTIONS
  **********************/
+
+/** Free the grid list `style` holds under `prop` and drop the property. */
+static void style_grid_dsc_free(lv_style_t * style, lv_style_prop_t prop)
+{
+    lv_style_value_t v;
+    if(lv_style_get_prop(style, prop, &v) != LV_STYLE_RES_FOUND) return;
+    lv_style_remove_prop(style, prop);
+    lv_free((void *)v.ptr);
+}
 
 /** The latest write of a color or length property decides: a global `#const`
  *  replaces its record, anything else removes it. A shorthand (`pad_all`) is

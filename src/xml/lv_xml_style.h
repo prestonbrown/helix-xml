@@ -77,6 +77,12 @@ const char * lv_xml_style_string_process(char * txt, lv_style_selector_t * selec
 void lv_xml_style_tokens_clear(lv_xml_style_t * xs);
 
 /**
+ * Free the grid column and row lists a style owns and drop both properties.
+ * @param xs    the style; NULL does nothing
+ */
+void lv_xml_style_grid_dsc_clear(lv_xml_style_t * xs);
+
+/**
  * The parser a length style property's text is read with, at registration and
  * when lv_xml_reapply_style_tokens() re-reads a const: lv_xml_to_size for the
  * sizes that take `content` or `N%`, lv_xml_atoi for every other length.
